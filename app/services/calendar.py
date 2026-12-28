@@ -1,6 +1,7 @@
 """Calendar occurrences, recurrence and ICS exchange."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -57,14 +58,26 @@ def occurrences(db: Session, start: datetime, end: datetime) -> list[Occurrence]
             lo = (to_local(start) - length).astimezone(tz).replace(tzinfo=None)
             hi = to_local(end).astimezone(tz).replace(tzinfo=None)
             starts = [d.replace(tzinfo=tz) for d in rule.between(lo, hi, inc=True)[:MAX_OCCURRENCES]]
+        skip = set((e.exdates or "").split(","))
         for s in starts:
+            if s.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S") in skip:
+                continue
             if s < end and s + length > start:
                 a = to_local(s)
                 out.append(Occurrence(e.id, e.title, a, to_local((s.astimezone(timezone.utc) + length)), e.event_type, e.travel_minutes or 0, bool(e.recurrence)))
     return sorted(out, key=lambda o: o.start)
 
 
-def import_ics(db: Session, data: bytes, source: str = "ics_import") -> dict:
+_DUE = re.compile(r"\s*(?:is|are)\s+due(?:\s+to be graded)?\s*$|\s+(?:closes|due)\s*$", re.I)
+
+
+def _utc_key(value) -> str:
+    if not isinstance(value, datetime):
+        value = datetime(value.year, value.month, value.day)
+    return to_local(value).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S")
+
+
+def import_ics(db: Session, data: bytes, source: str = "ics_import", prune: bool = False, deadlines: list | None = None) -> dict:
     """Read-only import. Matching on UID makes re-importing an updated file safe."""
     from icalendar import Calendar
 
@@ -74,12 +87,21 @@ def import_ics(db: Session, data: bytes, source: str = "ics_import") -> dict:
         raise ValueError(f"not a readable calendar file: {exc}") from exc
     created = updated = 0
     skipped: list[str] = []
-    for item in cal.walk("VEVENT"):
+    seen: set[str] = set()
+    items = cal.walk("VEVENT")
+    # A moved lecture arrives as its own entry; the original slot has to disappear from the series.
+    moved: dict[str, set[str]] = {}
+    for item in items:
+        uid = str(item.get("UID", ""))
+        if item.get("RECURRENCE-ID") is not None:
+            moved.setdefault(uid, set()).add(_utc_key(item.decoded("RECURRENCE-ID")))
+        ex = item.get("EXDATE")
+        for group in (ex if isinstance(ex, list) else [ex] if ex is not None else []):
+            moved.setdefault(uid, set()).update(_utc_key(d.dt) for d in group.dts)
+    for item in items:
         title = str(item.get("SUMMARY", "Untitled"))[:240]
-        if item.get("RECURRENCE-ID") is not None or item.get("EXDATE") is not None:
-            skipped.append(f"{title}: exceptions to a repeating event are not supported yet; check these dates")
-            if item.get("RECURRENCE-ID") is not None:
-                continue
+        if str(item.get("STATUS", "")).upper() == "CANCELLED":
+            continue
         try:
             s = item.decoded("DTSTART")
             e = item.decoded("DTEND") if item.get("DTEND") else s + (item.decoded("DURATION") if item.get("DURATION") else timedelta(hours=1))
@@ -98,7 +120,16 @@ def import_ics(db: Session, data: bytes, source: str = "ics_import") -> dict:
             except ValueError as exc:
                 skipped.append(f"{title}: {exc}")
                 continue
+        if deadlines is not None and (e <= s or _DUE.search(title)):
+            deadlines.append({"uid": str(item.get("UID", "")) or title, "title": _DUE.sub("", title).strip(" :-") or title, "due": to_local(s),
+                              "module": str((item.get("CATEGORIES").cats[0] if item.get("CATEGORIES") else "") or "") or None})
+            continue
         uid = str(item.get("UID", "")) or f"{title}|{s.isoformat()}"
+        series = uid
+        if item.get("RECURRENCE-ID") is not None:
+            uid += "#" + _utc_key(item.decoded("RECURRENCE-ID"))
+            rule = None
+        seen.add(uid[:255])
         row = db.scalar(select(CalendarEvent).where(CalendarEvent.source == source, CalendarEvent.source_ref == uid[:255]))
         if row is None:
             row = CalendarEvent(source=source, source_ref=uid[:255], provenance_type=ProvenanceType.EXTERNAL_SOURCE)
@@ -109,9 +140,15 @@ def import_ics(db: Session, data: bytes, source: str = "ics_import") -> dict:
         zone = getattr(s.tzinfo, "key", None) if s.tzinfo else None
         row.timezone = zone if zone and zone != "UTC" else local_tz().key
         row.title, row.starts_at, row.ends_at, row.event_type, row.recurrence = title, s, e, kind, rule
+        row.exdates = ",".join(sorted(moved.get(series, ()))) or None if rule else None
         if to_local(row.ends_at) <= to_local(row.starts_at):
             db.expunge(row) if row.id is None else db.refresh(row)
             skipped.append(f"{title}: ends before it starts")
+    if prune:
+        # Things removed at the source disappear here too.
+        for row in db.scalars(select(CalendarEvent).where(CalendarEvent.source == source)):
+            if row.source_ref not in seen:
+                db.delete(row)
     db.commit()
     return {"created": created, "updated": updated, "skipped": skipped}
 

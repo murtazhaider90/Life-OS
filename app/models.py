@@ -63,6 +63,7 @@ class CalendarEvent(Base):
     source: Mapped[str] = mapped_column(String(80), default="manual_input")
     source_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
     recurrence: Mapped[str | None] = mapped_column(String(300), nullable=True)  # RFC 5545 RRULE
+    exdates: Mapped[str | None] = mapped_column(Text, nullable=True)  # comma-separated UTC starts to skip
     travel_minutes: Mapped[int] = mapped_column(Integer, default=0)
     # Repeats follow the clock of the place they happen, even while you are elsewhere.
     timezone: Mapped[str | None] = mapped_column(String(60), nullable=True, default=lambda: get_settings().timezone)

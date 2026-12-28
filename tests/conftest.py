@@ -14,7 +14,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from app.db import Base
-from app import academic_models, context_models, models, os_models  # noqa: F401
+from app import academic_models, context_models, models, os_models, platform_models  # noqa: F401
 
 
 @pytest.fixture

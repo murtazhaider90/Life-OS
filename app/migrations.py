@@ -18,7 +18,7 @@ NEW_COLUMNS = {
         "project_id": "INTEGER", "assessment_id": "INTEGER",
         "effort_high_minutes": "INTEGER", "not_before": "DATETIME",
     },
-    "calendar_events": {"recurrence": "VARCHAR(300)", "travel_minutes": "INTEGER NOT NULL DEFAULT 0", "timezone": "VARCHAR(60)"},
+    "calendar_events": {"recurrence": "VARCHAR(300)", "travel_minutes": "INTEGER NOT NULL DEFAULT 0", "timezone": "VARCHAR(60)", "exdates": "TEXT"},
     "course_documents": {
         "superseded_by": "INTEGER", "stored_path": "VARCHAR(600)", "extraction_note": "TEXT",
     },
@@ -27,7 +27,7 @@ NEW_COLUMNS = {
         "duration_seconds": "INTEGER", "hints_used": "INTEGER", "confidence_after": "INTEGER",
         "error_type": "VARCHAR(80)", "question_id": "INTEGER",
     },
-    "assessments": {"score_percent": "FLOAT", "hurdle_percent": "FLOAT", "evidence_json": "TEXT NOT NULL DEFAULT '[]'"},
+    "assessments": {"score_percent": "FLOAT", "hurdle_percent": "FLOAT", "evidence_json": "TEXT NOT NULL DEFAULT '[]'", "external_ref": "VARCHAR(255)"},
 }
 
 # Where 0.7.0 wrote a local wall clock. Everything else came from the dashboard,
@@ -95,7 +95,8 @@ def _m3_times_to_utc(conn):
 MIGRATIONS = [(1, "adguard rule ownership", _m1_adguard_owned),
               (2, "1.0 columns", _m2_new_columns),
               (3, "store every time as UTC", _m3_times_to_utc),
-              (4, "remember each event's timezone", _m4_event_timezone)]
+              (4, "remember each event's timezone", _m4_event_timezone),
+              (5, "2.0 columns", _m2_new_columns)]
 LATEST = MIGRATIONS[-1][0]
 
 

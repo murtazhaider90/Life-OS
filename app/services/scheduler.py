@@ -184,7 +184,7 @@ def _slot(t: datetime, origin: datetime, up: bool = False) -> int:
     return math.ceil(x) if up else math.floor(x)
 
 
-def _greedy(work: list[Work], free_by_day: list[list[tuple[int, int]]], origin, gap: int, cap: int, taken: list[tuple[int, int]],
+def _greedy(work: list[Work], free_by_day: list[list[tuple[int, int]]], origin, gap: int, cap: list[int], taken: list[tuple[int, int]],
             day_load: list[int]) -> dict[tuple[int, int], int]:
     out: dict[tuple[int, int], int] = {}
     used = sorted(taken)
@@ -210,7 +210,7 @@ def _greedy(work: list[Work], free_by_day: list[list[tuple[int, int]]], origin, 
         for i, minutes in enumerate(w.chunks):
             n, found = minutes // GRID, None
             for d, windows in enumerate(free_by_day):
-                if load_[d] + n > cap:
+                if load_[d] + n > cap[d]:
                     continue
                 for a, b in windows:
                     s = max(a, after)
@@ -297,7 +297,7 @@ def _solve(work, free_by_day, origin, gap, cap, taken, day_load, hint, previous,
             m.Add(starts[(w.task_id, 0)] >= starts[last] + q.chunks[-1] // GRID).OnlyEnforceIf(present[(w.task_id, 0)])
     m.AddNoOverlap(intervals)
     for d, xs in load_.items():
-        m.Add(sum(xs) <= max(0, cap - day_load[d]))
+        m.Add(sum(xs) <= max(0, cap[d] - day_load[d]))
     m.Maximize(sum(terms))
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = seconds
@@ -406,10 +406,14 @@ def build_schedule(db: Session, *, now: datetime | None = None, reason: str = "r
         d = (to_local(p.start).date() - first_day).days
         if 0 <= d < prefs.horizon_days:
             day_load[d] += math.ceil((p.end - p.start).total_seconds() / 60 / GRID)
-    gap, cap = math.ceil(prefs.break_minutes / GRID), prefs.daily_focus_minutes // GRID
+    gap, cap = math.ceil(prefs.break_minutes / GRID), [prefs.daily_focus_minutes // GRID] * prefs.horizon_days
+    from .sleep import today_effect
+    tired = today_effect(db, prefs, now)
+    if tired and not overrides:
+        cap[0] = tired["daily_focus_minutes"] // GRID
 
     # More blocks than the horizon can hold only slows the model down.
-    budget, trimmed = cap * prefs.horizon_days * 2, []
+    budget, trimmed = sum(cap) * 2, []
     for w in sorted(solvable, key=lambda w: -w.value):
         keep, n = [], 0
         for c in w.chunks:
@@ -474,7 +478,7 @@ def build_schedule(db: Session, *, now: datetime | None = None, reason: str = "r
         "at_risk": at_risk, "beyond_horizon": later,
         "missed": [{"task_id": b.task_id, "starts_at": b.starts_at.isoformat()} for b in missed],
         "estimate_bias": bias, "greedy_minutes": sum(sizes[k] for k in greedy),
-        "protected": [p.name for p in prefs.protected], "daily_limit_minutes": prefs.daily_focus_minutes,
+        "protected": [p.name for p in prefs.protected], "daily_limit_minutes": prefs.daily_focus_minutes, "tired": tired,
     }
     by_id = {w.task_id: w for w in work}
     placed.sort(key=lambda p: p.start)

@@ -62,7 +62,7 @@ def database_path() -> Path | None:
 
 
 def init_db() -> None:
-    from . import academic_models, context_models, models, os_models  # noqa: F401
+    from . import academic_models, context_models, models, os_models, platform_models  # noqa: F401
     from .migrations import migrate
 
     path = database_path()

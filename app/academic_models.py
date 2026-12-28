@@ -46,6 +46,7 @@ class Assessment(Base):
     hurdle_percent: Mapped[float | None] = mapped_column(Float, nullable=True)
     # Every document that states a date or weighting, so disagreements stay visible.
     evidence_json: Mapped[str] = mapped_column(Text, default="[]")
+    external_ref: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     brief: Mapped[str | None] = mapped_column(Text, nullable=True)
     criteria_json: Mapped[str] = mapped_column(Text, default="[]")
     status: Mapped[str] = mapped_column(String(32), default="extracted", index=True)

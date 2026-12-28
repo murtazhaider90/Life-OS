@@ -54,6 +54,13 @@ class Preferences(BaseModel):
     quiet_end: int = Field(default=8, ge=0, le=23)
     nudges_enabled: bool = True
     nudges_per_day: int = Field(default=4, ge=0, le=20)
+    sleep_target_minutes: int = Field(default=480, ge=300, le=660)
+    adapt_to_sleep: bool = True
+    # Watching anything is off until switched on.
+    watch_activity: bool = False
+    phone_reminders: bool = True
+    self_tuning: str = Field(default="auto", pattern="^(auto|ask|off)$")
+    read_mail: bool = True
     # University rules are never assumed. Both stay empty until you enter them.
     classification_bands: list[ClassBand] = []
     study_year_weights: dict[str, float] = {}
