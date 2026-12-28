@@ -295,3 +295,19 @@ def test_attempts_out_of_order_do_not_corrupt_review(db):
     assert db.query(ReviewCard).one().reviews == 1
 
 
+
+
+def test_similar_module_names_are_not_confused(db):
+    from app.assistant.understand import find_module
+    db.add(Assessment(module="Aerodynamics", title="x")); db.commit()
+    assert find_module(db, "dynamics") == ("Dynamics", False)
+    assert find_module(db, "aerodynamic") == ("Aerodynamics", True)
+
+
+def test_near_deadline_is_worked_on_before_distant_coursework(db):
+    now = datetime(2027, 2, 1, 9, 0, tzinfo=timezone.utc)
+    near = Task(title="near", duration_minutes=240, priority=3, deadline=now + timedelta(days=4))
+    far = [Task(title=f"far{i}", duration_minutes=45, priority=4, deadline=now + timedelta(days=40)) for i in range(5)]
+    db.add_all([near, *far]); db.commit()
+    blocks = scheduler.build_schedule(db, now=now)["blocks"]
+    assert max(b["ends_at"] for b in blocks if b["title"] == "near") < now + timedelta(days=1)

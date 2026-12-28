@@ -58,7 +58,7 @@ def _candidates(db: Session, now: datetime) -> list[dict]:
             add(f"overrun:{tid}:{minutes // 60}", "overrun", f"“{t.title}” has taken {minutes} minutes against an estimate of {t.duration_minutes}. How much is left?", ["recorded sessions"], 2)
 
     for a in db.scalars(select(Assessment).where((Assessment.deadline > now) | Assessment.deadline.is_(None), Assessment.score_percent.is_(None))):
-        if a.status != "confirmed" and (clash := assessment_conflicts(a)):
+        if a.status != "confirmed" and (clash := assessment_conflicts(a, include_archived=False)):
             add(f"conflict:{a.id}", "source_conflict", f"Your documents disagree about “{a.title}”: {clash[0]}. Check which is right in Grades.", clash, 3)
     states = topic_states(db, now)
     measured = {(s["module"], s["topic"]) for s in states if s["scored_questions"]}

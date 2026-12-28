@@ -248,6 +248,8 @@ def _solve(work, free_by_day, origin, gap, cap, taken, day_load, hint, previous,
     terms, starts, present, load_ = [], {}, {}, defaultdict(list)
     for w in work:
         prev = None
+        # Work due inside the horizon goes first; anything later fills what is left.
+        hurry = 2 + w.value // 25 if w.overdue or (w.deadline and _slot(w.deadline, origin) <= horizon) else 1
         for i, minutes in enumerate(w.chunks):
             n, key = minutes // GRID, (w.task_id, i)
             lo = _slot(w.not_before, origin, True) if w.not_before else 0
@@ -262,7 +264,7 @@ def _solve(work, free_by_day, origin, gap, cap, taken, day_load, hint, previous,
                 days.append(x)
                 load_[d].append(n * x)
                 # Sooner is better, more so for valuable work; keep yesterday's plan when it costs nothing.
-                terms.append(-(d * (2 + w.value // 25)) * x)
+                terms.append(-(d * n * hurry) * x)
                 if previous.get(key) == d:
                     terms.append(3 * x)
                 if period_slots and period_slots[d]:

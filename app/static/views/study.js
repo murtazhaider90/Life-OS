@@ -1,4 +1,4 @@
-import { h, api, attempt, when, day, form, modal, toast, words, maths, localInput, iso, sure } from '../ui.js';
+import { h, api, attempt, when, day, form, modal, toast, words, maths, localInput, iso, sure, fill } from '../ui.js';
 import { changed } from '../main.js';
 import { refresh } from './home.js';
 const post = (p, body) => api(p, { method: 'POST', body });
@@ -57,7 +57,7 @@ const topicBox = attempt(async t => {
 const LABEL = { supported: null, weak: 'only loosely matches its source', unsupported: 'its source does not say this', number_not_in_source: 'contains a number that is not in its source', uncited: 'has no source', general_knowledge: null };
 export async function ask() {
   const out = h('div.section'), mods = (await api('/curriculum')).modules;
-  const show = r => out.replaceChildren(h('div.card.stack', {}, r.conflict_warning && h('div.notice', {}, h('p', {}, r.conflict_warning)), maths(r.answer),
+  const show = r => fill(out, h('div.card.stack', {}, r.conflict_warning && h('div.notice', {}, h('p', {}, r.conflict_warning)), maths(r.answer),
     (r.claims || []).filter(c => LABEL[c.support]).length ? h('div.notice', {}, h('div', {}, h('strong', {}, 'Check these before relying on them'), (r.claims).filter(c => LABEL[c.support]).map(c => h('p.small', {}, `“${c.text.slice(0, 160)}” ${LABEL[c.support]}${c.missing_numbers?.length ? ` (${c.missing_numbers.join(', ')})` : ''}.`)))) : null,
     r.verification && h('p.small.muted', {}, r.verification), r.mode === 'extractive' && r.sources.length ? h('p.small.muted', {}, 'These are passages from your material. Connect a language model in Settings for full explanations.') : null, r.provider_failure && h('p.small.warn', {}, 'The language model did not give a usable answer, so I used your material directly.')),
   r.sources.length ? h('div.section', {}, h('h2', {}, 'Sources'), r.sources.map(s => h('details', {}, h('summary', {}, `[${s.source_id}] ${s.title}${s.page ? `, page ${s.page}` : ''} `, h('span.small.muted', {}, words(s.document_type)), s.security_flags.length ? h('span.tag.weak', {}, 'contains instructions, ignored') : null), h('div.excerpt', {}, s.content), h('a', { href: `#/library/${s.document_id}${s.page ? '/' + s.page : ''}` }, 'Open at this page')))) : null);
@@ -69,7 +69,7 @@ export async function ask() {
         const pairs = Object.fromEntries((v.vars || '').split(',').map(x => x.split('=').map(y => y.trim())).filter(x => x.length === 2)), one = v.vars.trim() || 'x';
         const fields = { evaluate: { expression: v.expression, variables: pairs, unit: v.unit || null }, dimensions: { equation: v.expression, variables: pairs }, solve: { equations: v.expression.split('\n').filter(Boolean), variables: one.split(',').map(x => x.trim()) }, equivalent: { steps: v.expression.split('\n') }, differentiate: { expression: v.expression, variable: one }, integrate: { expression: v.expression, variable: one } }[v.op];
         const r = await post('/compute', { op: v.op, fields }); calc.hidden = false;
-        calc.replaceChildren(r.latex ? maths(`$${r.latex}$`) : r.text, r.steps ? h('div', {}, r.steps.map(s => h('p', { class: s.equal ? 'good' : 'bad' }, `${s.from} → ${s.to}: ${s.equal ? 'equal' : 'not equal'}${s.counterexample ? `, e.g. at ${Object.entries(s.counterexample.at).map(([a, b]) => `${a}=${b}`)}: ${s.counterexample.before} becomes ${s.counterexample.after}` : ''}`))) : null, r.checked ? h('p.small.muted', {}, 'Checked by substituting back.') : null);
+        fill(calc, r.latex ? maths(`$${r.latex}$`) : r.text, r.steps ? h('div', {}, r.steps.map(s => h('p', { class: s.equal ? 'good' : 'bad' }, `${s.from} → ${s.to}: ${s.equal ? 'equal' : 'not equal'}${s.counterexample ? `, e.g. at ${Object.entries(s.counterexample.at).map(([a, b]) => `${a}=${b}`)}: ${s.counterexample.before} becomes ${s.counterexample.after}` : ''}`))) : null, r.checked ? h('p.small.muted', {}, 'Checked by substituting back.') : null);
       }), calc)];
 }
 

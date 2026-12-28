@@ -353,9 +353,9 @@ def _only_coursework(db: Session, module: str) -> Assessment | None:
     return rows[0] if len(rows) == 1 else None
 
 
-def assessment_conflicts(a: Assessment) -> list[str]:
+def assessment_conflicts(a: Assessment, include_archived: bool = True) -> list[str]:
     """Human-readable disagreements between the documents that describe this assessment."""
-    out, evidence = [], json.loads(a.evidence_json or "[]")
+    out, evidence = [], [e for e in json.loads(a.evidence_json or "[]") if include_archived or not e.get("archived")]
     for field, label in (("deadline", "date"), ("weight_percent", "weighting")):
         values: dict[str, list[str]] = {}
         for e in evidence:

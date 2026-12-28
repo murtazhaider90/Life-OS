@@ -14,6 +14,7 @@ export function h(tag, props = {}, ...kids) {
   el.append(...kids.flat(9).filter(k => k != null && k !== false).map(k => (k instanceof Node ? k : document.createTextNode(String(k)))));
   return el;
 }
+export const fill = (el, ...kids) => el.replaceChildren(...kids.flat(9).filter(k => k != null && k !== false));
 export async function api(path, { method = 'GET', body, form } = {}) {
   let res;
   try {

@@ -24,7 +24,7 @@ kbd{font:.75rem ui-monospace,Consolas,monospace;border:1px solid var(--line);bor
 .shell{display:grid;grid-template-columns:11rem minmax(0,1fr) 23rem;height:100vh;height:100dvh}
 .shell.no-assistant{grid-template-columns:11rem minmax(0,1fr)}.shell.no-assistant .assistant{display:none}
 .rail{border-right:1px solid var(--line);padding:1rem .6rem;display:flex;flex-direction:column;gap:.15rem;overflow:auto}
-.brand{font-weight:680;font-size:1.1rem;text-decoration:none;color:var(--ink);padding:.2rem .6rem 1rem}
+.brand{white-space:nowrap;font-weight:680;font-size:1.1rem;text-decoration:none;color:var(--ink);padding:.2rem .6rem 1rem}
 #nav a{display:block;padding:.42rem .6rem;border-radius:var(--r);text-decoration:none;color:var(--soft)}#nav a:hover{background:var(--sunk);color:var(--ink)}
 #nav a[aria-current]{background:var(--tint);color:var(--ink);font-weight:600}
 .rail-foot{margin-top:auto}.rail-foot button{width:100%;display:flex;justify-content:space-between;align-items:center}
@@ -73,5 +73,5 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);c
 progress{width:100%;accent-color:var(--accent)}
 .range{position:relative;height:.5rem;background:var(--sunk);border-radius:9px;min-width:6rem}.range i{position:absolute;top:0;bottom:0;background:var(--accent);opacity:.75;border-radius:9px;min-width:3px}
 @media (max-width:1100px){.shell,.shell.no-assistant{grid-template-columns:10rem minmax(0,1fr)}.assistant{position:fixed;inset:0 0 0 auto;width:min(24rem,100vw);z-index:4;box-shadow:0 0 30px rgb(0 0 0/.25)}}
-@media (max-width:700px){.shell,.shell.no-assistant{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}.rail{flex-direction:row;border-right:0;border-bottom:1px solid var(--line);padding:.5rem;align-items:center}.brand{padding:.2rem .5rem}#nav{display:flex}.rail-foot{margin:0 0 0 auto}.rail-foot kbd{display:none}.doc{grid-template-columns:1fr;height:auto}main{padding-top:1rem}}
+@media (max-width:700px){.shell,.shell.no-assistant{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}.rail{flex-direction:row;border-right:0;border-bottom:1px solid var(--line);padding:.5rem;align-items:center}.brand{white-space:nowrap;padding:.2rem .5rem}#nav{display:flex}.rail-foot{margin:0 0 0 auto}.rail-foot kbd{display:none}.doc{grid-template-columns:1fr;height:auto}main{padding-top:1rem}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}

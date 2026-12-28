@@ -106,7 +106,7 @@ def refresh_plan(db: Session, tools_used: set[str]) -> None:
     """Keep an existing schedule true after a change. Never creates the first one unasked."""
     if tools_used & AFFECTS_PLAN and "replan" not in tools_used and active_schedule(db):
         try:
-            build_schedule(db, reason="automatic", seconds=1.5)
+            build_schedule(db, reason="automatic", seconds=2.5)
         except Exception:
             log.exception("automatic replan failed; the previous plan is unchanged")
             db.rollback()

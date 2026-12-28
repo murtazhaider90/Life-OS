@@ -102,7 +102,7 @@ def find_module(db: Session, words: str) -> tuple[str | None, bool]:
     hit = next((n for n in names if n.casefold() == words.casefold()), None) or next(
         (n for n in names if _tokens(words) and _tokens(words) <= _tokens(n)), None)
     if not hit:
-        close = difflib.get_close_matches(words.casefold(), [n.casefold() for n in names], 1, 0.8)
+        close = difflib.get_close_matches(words.casefold(), [n.casefold() for n in names if abs(len(n) - len(words)) <= 2], 1, 0.85)
         hit = next((n for n in names if close and n.casefold() == close[0]), None)
     return (hit, True) if hit else (words[:1].upper() + words[1:], False)
 

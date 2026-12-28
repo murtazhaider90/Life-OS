@@ -51,7 +51,8 @@ function speak(text) {
 function proposalCard(p, reply) {
   const boxes = p.actions.map((a, i) => h('input', { type: 'checkbox', checked: true, 'data-i': i }));
   const after = reply.split('\n\n').slice(1).join('\n').replace(/Say “yes”[^\n]*/g, '').trim();
-  const card = h('div.plan', {}, h('strong', {}, "Here's what I'd do"), h('ul', {}, p.actions.map((a, i) => h('li', {}, h('label', {}, boxes[i], a.text)))),
+  talk.querySelectorAll('.plan[data-proposal]').forEach(x => x.remove()); // only the newest version can be approved
+  const card = h('div.plan', { 'data-proposal': p.id }, h('strong', {}, "Here's what I'd do"), h('ul', {}, p.actions.map((a, i) => h('li', {}, h('label', {}, boxes[i], a.text)))),
     after && h('p.small.muted', { style: { whiteSpace: 'pre-line' } }, after),
     h('div.row', {}, h('button.primary', {
       onclick: attempt(async e => {

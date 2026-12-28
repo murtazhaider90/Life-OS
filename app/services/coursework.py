@@ -94,6 +94,8 @@ def execution_plan(db: Session, assessment: Assessment, hours: float | None = No
         used += share
         minutes = max(30, round(likely * share / 15) * 15)
         when = now + (due - timedelta(days=1) - now) * used if due and due > now + timedelta(days=2) else due
+        if when and when != due:
+            when = to_local(when).replace(hour=17, minute=0, second=0, microsecond=0)
         steps.append({"title": f"{assessment.title}: {title.lower()}", "minutes": minutes, "high_minutes": round(minutes * 1.6 / 15) * 15,
                       "milestone_at": when})
     return {"assessment_id": assessment.id, "title": assessment.title, "module": assessment.module, "deadline": due,
