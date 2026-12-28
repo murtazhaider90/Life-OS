@@ -1,5 +1,24 @@
 # CHANGELOG
 
+## 1.0.0b1
+
+Fixed
+- Times are stored in UTC. Lectures added in the dashboard were planned an hour out during British Summer Time.
+- Finishing a study session no longer fails with a server error.
+- Other websites can no longer send requests to the local API.
+- Search ranks by relevance instead of document type.
+- One task too long for the day no longer empties the daily plan.
+
+Added
+- Assistant that understands ordinary sentences, shows proposals and can undo.
+- Two-week planner with dependencies, protected time, recovery and alternatives; repeating events; calendar files.
+- Graded quizzes with misconception detection, evidence states, spaced review and unit-aware calculation.
+- Watched folders, more formats, OCR, document versions, merged assessments with visible conflicts.
+- Coursework projects, grades, memory, prompts, patterns, backup, restore and export.
+- New interface; setup, update and diagnostic tools.
+
+Deprecated: `/api/plans/*`, `/api/assistant/message`.
+
 ## 0.7.0
 - Full Academic Brain dashboard and APIs.
 - PDF/TXT/Markdown/DOCX/PPTX course-material ingestion.

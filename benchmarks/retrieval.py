@@ -1,4 +1,4 @@
-"""Retrieval quality and speed on the synthetic course: python -m benchmarks.retrieval
+"""Retrieval quality and speed on the synthetic course: python -m benchmarks.retrieval [--scale]
 
 The questions were written once, mostly in words the source does not use, and are not used
 for tuning. The corpus is small and synthetic, so treat this as a regression check and a
@@ -84,6 +84,8 @@ if __name__ == "__main__":
         print(f"{name:34} hit@1 {r['hit@1']:.0%}  hit@3 {r['hit@3']:.0%}  MRR@5 {r['MRR@5']:.2f}  missed {len(r['missed'])}")
         if name.startswith("1.0"):
             print("  not in top 5:", r["missed"])
+    if "--scale" not in sys.argv:
+        raise SystemExit
     t = time.perf_counter()
     db = build(120)
     n = db.execute(text("SELECT COUNT(*) FROM course_chunks")).scalar()

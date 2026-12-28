@@ -1,0 +1,49 @@
+# User guide
+
+## Talking to it
+
+Write normally. It handles tasks, commitments, assessments, moves, cancellations, completions, difficulties, things to remember, and questions about your schedule, deadlines, learning or course material.
+
+| You say | It does |
+|---|---|
+| fluids report due 12 March worth 30% | records the assessment and plans work for it |
+| bjj every tue and thu 7 to 9pm | adds a repeating commitment |
+| move my revision to tomorrow morning because I need to finish the CFD project tonight | proposes both changes and replans |
+| I missed two hours this morning | finds new time for unfinished work |
+| what am I falling behind on | tested weak topics and near deadlines |
+| calculate 5 kN/m * (4 m)^2 / 8 in kN m | works it out with units |
+| undo | reverses the last change |
+
+One clear addition happens immediately and can be undone. Anything that involves several changes, moves, deletes or edits is shown first; untick what you don't want. If a time or date is missing it asks. Assumptions, such as which "next Friday" you meant, are stated.
+
+**Attach text** sends text you selected or copied along with one message. Nothing on your screen is read otherwise. Explaining attached text needs a language model.
+
+## Planning
+
+The plan covers two weeks. It never overlaps commitments, never uses hours outside your day or your protected time, and says so when work will not fit. Click a block to see why it is there, mark it done or missed, keep it fixed, or move it. **Compare intensities** shows a lighter and a heavier version of the same work.
+
+After five finished tasks with recorded time, your estimates are corrected by how long things really take you.
+
+If you travel, the app offers to switch to local time. Repeating events keep the time of the place they happen in.
+
+## Learning states
+
+| State | Meaning |
+|---|---|
+| never studied / studied unmeasured | nothing has been tested, so nothing is claimed |
+| insufficient evidence | too few answers to say |
+| developing | mostly right, not yet proven on another day |
+| misunderstood | confident but wrong, or the same error repeatedly |
+| weak | below 70% |
+| retrieval due | spaced review is due |
+| demonstrated | reliably right on at least two different days |
+
+The bar shows the plausible range for your accuracy; it narrows with evidence. *Explain* questions cannot be graded by the software, so you compare yourself with the source.
+
+## Answers from your material
+
+Without a model you get the relevant passages, cited. With one you get an explanation, and each cited sentence is compared with its passage. Sentences whose numbers or content are not in the source are listed as needing a check. That check catches unrelated citations and invented numbers; it does not prove reasoning correct.
+
+## Reading scans
+
+Install [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) and scanned pages are read during import. Printed text works; equations and handwriting are unreliable, so check them against the original.

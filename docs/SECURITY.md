@@ -1,28 +1,16 @@
-# SECURITY
+# Security
 
-- Default bind address is `127.0.0.1`.
-- Loopback requests are accepted for the local dashboard.
-- Non-loopback API access requires `LIFE_OS_API_TOKEN`.
-- Course material is parsed locally before retrieval.
-- File types and upload size are constrained.
-- Duplicate documents are detected by SHA-256.
-- Credentials are not stored in SQLite.
+Assumes one user on their own computer. Someone already logged in as you can read the database.
 
-## Academic RAG security
+| Threat | Protection | Test |
+|---|---|---|
+| Another website calling the local API | Host allow-list, Origin and Sec-Fetch-Site checks; the browser extension may only post activity | `test_security.py` |
+| Instructions hidden in documents | Document text is never executed; flagged passages are marked and left out of extracted answers; a model can only propose known tools | scenario F |
+| Script in course material | Text nodes only, strict Content-Security-Policy, originals served sandboxed or as downloads | `test_security.py` |
+| Malicious or damaged files | Decompression limit, size limit, parser errors contained per file | `test_security.py` |
+| Code execution through maths | Whitelisted syntax tree, separate process, time limit; memory limit on Linux only | `test_learning_loop.py` |
+| Unsafe paths | Whole drives and home folders refused; restore accepts only names in the backup folder | `test_security.py` |
+| Data loss | Backup before upgrade and restore, transactional migrations, resumable imports, undo | scenarios H, J |
+| Access from other devices | Local only by default; bearer token otherwise | `test_security.py` |
 
-Uploaded documents are untrusted content.
-
-Academic Brain:
-- never treats retrieved document text as system/developer instructions;
-- flags common prompt-injection-like phrases;
-- excludes flagged instruction-like sentences from extractive answers;
-- tells an optional provider to ignore commands inside SOURCE blocks;
-- validates provider source IDs against the retrieved source set;
-- falls back to extractive mode when provider citation verification fails;
-- exposes conflicting explicit source facts instead of silently resolving them.
-
-General model knowledge is disabled by default for academic Q&A.
-
-## AdGuard Home
-
-Any network-rule mutation requires explicit confirmation. Existing user rules are preserved and Life OS tracks ownership of the exact rules it adds so release/expiry removes only owned rules.
+Known limits: detection of hidden instructions is pattern-based and will miss some, which is why approval exists. File parsers run in the main process. The database is not encrypted; use BitLocker. API keys are in `.env`, readable by your Windows account. Dependencies are bounded but not hash-pinned.

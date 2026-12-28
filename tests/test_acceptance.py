@@ -62,7 +62,10 @@ def test_a_onboarding(db, course):
     assert cw.weight_percent == 40 and to_local(cw.deadline).strftime("%Y-%m-%d %H:%M") == "2027-03-12 15:00"
     assert any("30%" in c and "archived" in c for c in assessment_conflicts(cw))
     failed = db.scalars(select(IndexedFile).where(IndexedFile.status == "failed")).all()
-    assert [Path(f.path).name for f in failed] == ["broken.pdf"]
+    names = {Path(f.path).name: f.detail for f in failed}
+    if not tesseract_path():
+        assert "install Tesseract" in names.pop("Scanned notes.pdf"), "an unreadable scan must be reported with what to do"
+    assert set(names) == {"broken.pdf"}
     if tesseract_path():
         assert search_course(db, "thrust specific fuel consumption", limit=1)[0]["extraction"] == "ocr"
     assert "70.2 GPa" in search_course(db, "specimen modulus aluminium", limit=1)[0]["content"], "tables in Word files must be indexed"
