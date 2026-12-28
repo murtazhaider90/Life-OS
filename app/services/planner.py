@@ -5,7 +5,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from ..config import get_settings
-from ..models import CalendarEvent, PlanBlock, Task
+from ..models import PlanBlock, Task
+from .calendar import occurrences
 
 
 @dataclass(frozen=True)
@@ -61,8 +62,8 @@ def build_daily_plan(db: Session, plan_date: date, day_start_hour: int, day_end_
     end_date = plan_date + timedelta(days=1) if day_end_hour == 24 else plan_date
     end = datetime.combine(end_date, end_time, tzinfo=tz)
 
-    events = db.scalars(select(CalendarEvent).where(CalendarEvent.starts_at < end, CalendarEvent.ends_at > start)).all()
-    busy = [Interval(_ensure_tz(e.starts_at, tz), _ensure_tz(e.ends_at, tz)) for e in events]
+    events = occurrences(db, start, end)
+    busy = [Interval(e.start, e.end) for e in events]
     free = _free_windows(start, end, busy)
 
     tasks = list(db.scalars(select(Task).where(Task.completed.is_(False))).all())
@@ -71,37 +72,32 @@ def build_daily_plan(db: Session, plan_date: date, day_start_hour: int, day_end_
     db.execute(delete(PlanBlock).where(PlanBlock.plan_date == plan_date))
     blocks: list[PlanBlock] = []
     gap = timedelta(minutes=minimum_gap_minutes)
-    window_index = 0
-    cursor = free[0].start if free else end
+    # Each window keeps its own cursor, so a task that fits nowhere is skipped
+    # instead of using up the windows for everything after it.
+    cursors = [w.start for w in free]
 
     for task in tasks:
         duration = timedelta(minutes=task.duration_minutes)
-        while window_index < len(free):
-            window = free[window_index]
-            cursor = max(cursor, window.start)
-            if cursor + duration <= window.end:
-                deadline_text = _ensure_tz(task.deadline, tz).isoformat() if task.deadline else "none"
-                rationale = f"Scheduled deterministically from open capacity; priority={task.priority}, deadline={deadline_text}, duration={task.duration_minutes}m."
-                evidence = [
+        for i, window in enumerate(free):
+            if cursors[i] + duration > window.end:
+                continue
+            deadline_text = _ensure_tz(task.deadline, tz).isoformat() if task.deadline else "none"
+            block = PlanBlock(
+                plan_date=plan_date,
+                task_id=task.id,
+                starts_at=cursors[i],
+                ends_at=cursors[i] + duration,
+                rationale=f"Scheduled deterministically from open capacity; priority={task.priority}, deadline={deadline_text}, duration={task.duration_minutes}m.",
+                evidence_json=json.dumps([
                     {"type": "FACT", "source": "task", "task_id": task.id, "priority": task.priority, "deadline": deadline_text},
                     {"type": "FACT", "source": "calendar", "conflicts_checked": len(events)},
-                ]
-                block = PlanBlock(
-                    plan_date=plan_date,
-                    task_id=task.id,
-                    starts_at=cursor,
-                    ends_at=cursor + duration,
-                    rationale=rationale,
-                    evidence_json=json.dumps(evidence),
-                )
-                db.add(block)
-                db.flush()
-                blocks.append(block)
-                cursor = block.ends_at + gap
-                break
-            window_index += 1
-            if window_index < len(free):
-                cursor = free[window_index].start
+                ]),
+            )
+            db.add(block)
+            db.flush()
+            blocks.append(block)
+            cursors[i] += duration + gap
+            break
     db.commit()
     return blocks
 

@@ -1,5 +1,6 @@
 import os
 os.environ["LIFE_OS_DB_URL"] = "sqlite:///:memory:"
+os.environ["LIFE_OS_BACKGROUND_JOBS"] = "false"
 os.environ.pop("LIFE_OS_API_TOKEN", None)
 os.environ.pop("LIFE_OS_AI_BASE_URL", None)
 os.environ.pop("LIFE_OS_AI_API_KEY", None)
@@ -10,7 +11,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from app.db import Base
-from app import academic_models, context_models, models  # noqa: F401
+from app import academic_models, context_models, models, os_models  # noqa: F401
 
 
 @pytest.fixture

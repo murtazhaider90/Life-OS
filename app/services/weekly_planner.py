@@ -7,8 +7,9 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from ..config import get_settings
-from ..models import CalendarEvent, StudySession, Task, WeeklyPlan, WeeklyPlanBlock
+from ..models import StudySession, Task, WeeklyPlan, WeeklyPlanBlock
 from .planner import Interval, _free_windows, _task_sort_key, _ensure_tz
+from .calendar import occurrences
 from .learning import topic_evidence
 
 
@@ -78,8 +79,8 @@ def _build_slots(
     settings = get_settings()
     tz = ZoneInfo(settings.timezone)
     week_start_dt, week_end_dt = _week_bounds(week_start, tz)
-    events = db.scalars(select(CalendarEvent).where(CalendarEvent.starts_at < week_end_dt, CalendarEvent.ends_at > week_start_dt)).all()
-    event_intervals = [Interval(_ensure_tz(e.starts_at, tz), _ensure_tz(e.ends_at, tz)) for e in events]
+    events = occurrences(db, week_start_dt, week_end_dt)
+    event_intervals = [Interval(e.start, e.end) for e in events]
     slots: list[Slot] = []
     for offset in range(7):
         day = week_start + timedelta(days=offset)

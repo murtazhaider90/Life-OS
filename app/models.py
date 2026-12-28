@@ -1,8 +1,9 @@
 import enum
 from datetime import datetime, date, timezone
-from sqlalchemy import Boolean, Date, DateTime, Enum, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Date, Enum, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .db import Base
+from .timeutil import UTCDateTime
 
 
 class ProvenanceType(str, enum.Enum):
@@ -22,8 +23,8 @@ class EvidenceRecord(Base):
     source_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
     value_json: Mapped[str] = mapped_column(Text)
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
-    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    observed_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(timezone.utc))
 
 
 class Task(Base):
@@ -38,24 +39,30 @@ class Task(Base):
     duration_minutes: Mapped[int] = mapped_column(Integer, default=30)
     difficulty: Mapped[int] = mapped_column(Integer, default=3)
     priority: Mapped[int] = mapped_column(Integer, default=3)
-    deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    deadline: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, index=True)
     completed: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     provenance_type: Mapped[ProvenanceType] = mapped_column(Enum(ProvenanceType), default=ProvenanceType.FACT)
     source: Mapped[str] = mapped_column(String(80), default="manual_input")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(timezone.utc))
+    project_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    assessment_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    effort_high_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    not_before: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
 
 class CalendarEvent(Base):
     __tablename__ = "calendar_events"
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(240))
-    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    starts_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
+    ends_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
     event_type: Mapped[str] = mapped_column(String(80), default="fixed")
     provenance_type: Mapped[ProvenanceType] = mapped_column(Enum(ProvenanceType), default=ProvenanceType.FACT)
     source: Mapped[str] = mapped_column(String(80), default="manual_input")
     source_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    recurrence: Mapped[str | None] = mapped_column(String(300), nullable=True)  # RFC 5545 RRULE
+    travel_minutes: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class StudySession(Base):
@@ -64,9 +71,9 @@ class StudySession(Base):
     task_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True)
     module: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
     topic: Mapped[str | None] = mapped_column(String(160), nullable=True, index=True)
-    planned_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    actual_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    planned_start: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    actual_start: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     planned_minutes: Mapped[int] = mapped_column(Integer, default=30)
     focus_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
     energy_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -92,7 +99,10 @@ class CourseDocument(Base):
     academic_year: Mapped[str | None] = mapped_column(String(30), nullable=True)
     original_filename: Mapped[str] = mapped_column(String(255))
     sha256: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    superseded_by: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    stored_path: Mapped[str | None] = mapped_column(String(600), nullable=True)
+    extraction_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ingested_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(timezone.utc))
     chunks: Mapped[list["CourseChunk"]] = relationship(back_populates="document", cascade="all, delete-orphan")
 
 
@@ -104,6 +114,8 @@ class CourseChunk(Base):
     chunk_index: Mapped[int] = mapped_column(Integer)
     page: Mapped[int | None] = mapped_column(Integer, nullable=True)
     content: Mapped[str] = mapped_column(Text)
+    section: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    extraction: Mapped[str] = mapped_column(String(20), default="text")  # text | table | ocr | code
     document: Mapped[CourseDocument] = relationship(back_populates="chunks")
 
 
@@ -112,11 +124,11 @@ class PlanBlock(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     plan_date: Mapped[date] = mapped_column(Date, index=True)
     task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"))
-    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    starts_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
+    ends_at: Mapped[datetime] = mapped_column(UTCDateTime())
     rationale: Mapped[str] = mapped_column(Text)
     evidence_json: Mapped[str] = mapped_column(Text, default="[]")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(timezone.utc))
 
 
 class ActivityRule(Base):
@@ -126,7 +138,7 @@ class ActivityRule(Base):
     pattern: Mapped[str] = mapped_column(String(255), index=True)
     label: Mapped[str] = mapped_column(String(32), index=True)  # study | distraction | neutral
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(timezone.utc))
 
 
 class ActivityEvent(Base):
@@ -135,7 +147,7 @@ class ActivityEvent(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     device_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     kind: Mapped[str] = mapped_column(String(40), index=True)
-    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    occurred_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
     duration_seconds: Mapped[int] = mapped_column(Integer, default=0)
     application: Mapped[str | None] = mapped_column(String(160), nullable=True, index=True)
     domain: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
@@ -144,7 +156,7 @@ class ActivityEvent(Base):
     source: Mapped[str] = mapped_column(String(80), default="desktop_agent", index=True)
     source_event_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
     provenance_type: Mapped[ProvenanceType] = mapped_column(Enum(ProvenanceType), default=ProvenanceType.OBSERVATION)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(timezone.utc))
 
 
 class ActivityLabel(Base):
@@ -154,13 +166,13 @@ class ActivityLabel(Base):
     label: Mapped[str] = mapped_column(String(32), index=True)
     rule_id: Mapped[int | None] = mapped_column(ForeignKey("activity_rules.id", ondelete="SET NULL"), nullable=True)
     basis: Mapped[str] = mapped_column(String(255))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(timezone.utc))
 
 
 class UserStateInput(Base):
     __tablename__ = "user_state_inputs"
     id: Mapped[int] = mapped_column(primary_key=True)
-    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    observed_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
     energy: Mapped[int | None] = mapped_column(Integer, nullable=True)
     focus: Mapped[int | None] = mapped_column(Integer, nullable=True)
     difficulty: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -168,7 +180,7 @@ class UserStateInput(Base):
     study_session_id: Mapped[int | None] = mapped_column(ForeignKey("study_sessions.id", ondelete="SET NULL"), nullable=True, index=True)
     provenance_type: Mapped[ProvenanceType] = mapped_column(Enum(ProvenanceType), default=ProvenanceType.USER_ESTIMATE)
     source: Mapped[str] = mapped_column(String(80), default="manual_input")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(timezone.utc))
 
 
 class StudyAttempt(Base):
@@ -178,16 +190,21 @@ class StudyAttempt(Base):
     module: Mapped[str] = mapped_column(String(120), index=True)
     topic: Mapped[str] = mapped_column(String(160), index=True)
     learning_objective: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
-    attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    attempted_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
     correct_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     total_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     confidence: Mapped[int | None] = mapped_column(Integer, nullable=True)
     difficulty: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    hints_used: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    confidence_after: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error_type: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    question_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     source_material: Mapped[str | None] = mapped_column(String(255), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     provenance_type: Mapped[ProvenanceType] = mapped_column(Enum(ProvenanceType), default=ProvenanceType.OBSERVATION)
     source: Mapped[str] = mapped_column(String(80), default="manual_input")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(timezone.utc))
 
 
 class WeeklyPlan(Base):
@@ -203,7 +220,7 @@ class WeeklyPlan(Base):
     required_minutes: Mapped[int] = mapped_column(Integer, default=0)
     scheduled_minutes: Mapped[int] = mapped_column(Integer, default=0)
     capacity_shortfall_minutes: Mapped[int] = mapped_column(Integer, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(timezone.utc))
 
 
 class WeeklyPlanBlock(Base):
@@ -212,13 +229,13 @@ class WeeklyPlanBlock(Base):
     weekly_plan_id: Mapped[int] = mapped_column(ForeignKey("weekly_plans.id", ondelete="CASCADE"), index=True)
     task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), index=True)
     plan_date: Mapped[date] = mapped_column(Date, index=True)
-    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    starts_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
+    ends_at: Mapped[datetime] = mapped_column(UTCDateTime())
     sequence: Mapped[int] = mapped_column(Integer, default=0)
     minimum_viable: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     rationale: Mapped[str] = mapped_column(Text)
     evidence_json: Mapped[str] = mapped_column(Text, default="[]")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(timezone.utc))
 
 
 class InferenceRecord(Base):
@@ -232,6 +249,6 @@ class InferenceRecord(Base):
     status: Mapped[str] = mapped_column(String(32), index=True)
     evidence_json: Mapped[str] = mapped_column(Text, default="[]")
     contradictory_evidence_json: Mapped[str] = mapped_column(Text, default="[]")
-    date_range_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    date_range_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+    date_range_start: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    date_range_end: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    generated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(timezone.utc), index=True)

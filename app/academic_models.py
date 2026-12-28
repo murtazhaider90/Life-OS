@@ -1,7 +1,8 @@
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Enum, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base
+from .timeutil import UTCDateTime
 from .models import ProvenanceType
 
 
@@ -25,7 +26,7 @@ class LearningObjective(Base):
         Enum(ProvenanceType), default=ProvenanceType.EXTERNAL_SOURCE
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+        UTCDateTime(), default=lambda: datetime.now(timezone.utc)
     )
 
 
@@ -39,8 +40,10 @@ class Assessment(Base):
     module: Mapped[str] = mapped_column(String(120), index=True)
     title: Mapped[str] = mapped_column(String(255), index=True)
     assessment_type: Mapped[str] = mapped_column(String(80), default="assessment", index=True)
-    deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    deadline: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, index=True)
     weight_percent: Mapped[float | None] = mapped_column(Float, nullable=True)
+    score_percent: Mapped[float | None] = mapped_column(Float, nullable=True)
+    hurdle_percent: Mapped[float | None] = mapped_column(Float, nullable=True)
     brief: Mapped[str | None] = mapped_column(Text, nullable=True)
     criteria_json: Mapped[str] = mapped_column(Text, default="[]")
     status: Mapped[str] = mapped_column(String(32), default="extracted", index=True)
@@ -55,7 +58,7 @@ class Assessment(Base):
         Enum(ProvenanceType), default=ProvenanceType.EXTERNAL_SOURCE
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+        UTCDateTime(), default=lambda: datetime.now(timezone.utc)
     )
 
 
@@ -66,7 +69,7 @@ class MistakeRecord(Base):
     module: Mapped[str] = mapped_column(String(120), index=True)
     topic: Mapped[str] = mapped_column(String(160), index=True)
     learning_objective: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
-    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    occurred_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
     mistake_type: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     description: Mapped[str] = mapped_column(Text)
     correction: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -80,5 +83,5 @@ class MistakeRecord(Base):
     )
     source: Mapped[str] = mapped_column(String(80), default="manual_input")
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+        UTCDateTime(), default=lambda: datetime.now(timezone.utc)
     )

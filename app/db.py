@@ -25,6 +25,8 @@ def _sqlite_pragmas(dbapi_connection, _):
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA busy_timeout=8000")
+        cursor.execute("PRAGMA synchronous=NORMAL")
         cursor.close()
 
 
@@ -52,9 +54,21 @@ def _apply_sqlite_compat_migrations(conn) -> None:
             )
 
 
-def init_db() -> None:
-    from . import academic_models, context_models, models  # noqa: F401
+def database_path() -> Path | None:
+    raw = settings.db_url.removeprefix("sqlite:///")
+    if not settings.db_url.startswith("sqlite:///") or raw in {"", ":memory:"}:
+        return None
+    return Path(raw)
 
+
+def init_db() -> None:
+    from . import academic_models, context_models, models, os_models  # noqa: F401
+    from .migrations import migrate
+
+    path = database_path()
+    if path is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        migrate(path)
     Base.metadata.create_all(engine)
     if settings.db_url.startswith("sqlite"):
         with engine.begin() as conn:
