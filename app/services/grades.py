@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from ..academic_models import Assessment
 from ..os_models import AcademicModule
+from .academic import assessment_conflicts
 from .prefs import load
 
 
@@ -17,7 +18,7 @@ def module_grade(assessments: list[Assessment], target: float | None = None) -> 
     done = sum(a.weight_percent for a in marked)
     left = max(0.0, 100 - done)
     warnings = []
-    if abs(total - 100) > 0.01:
+    if weighted and abs(total - 100) > 0.01:
         warnings.append(f"Recorded weightings add up to {total:g}%, not 100%." + (" The rest is treated as unmarked." if total < 100 else " Check for duplicates before trusting these figures."))
     if any(a.weight_percent is None for a in assessments):
         warnings.append("Some assessments have no weighting and are left out.")
@@ -50,7 +51,7 @@ def overview(db: Session, targets: dict[str, float] | None = None) -> dict:
         rows.append({"module": name, "credits": m.credits if m else None, "study_year": m.study_year if m else None,
                      **module_grade(items, target),
                      "assessments": [{"id": a.id, "title": a.title, "weight_percent": a.weight_percent, "score_percent": a.score_percent,
-                                      "deadline": a.deadline} for a in items]})
+                                      "deadline": a.deadline, "conflicts": assessment_conflicts(a)} for a in items]})
     years = {}
     for y in sorted({r["study_year"] for r in rows if r["study_year"] is not None}):
         mods = [r for r in rows if r["study_year"] == y]

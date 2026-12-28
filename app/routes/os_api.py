@@ -425,7 +425,7 @@ def document_file(did: int, db: Session = Depends(get_db)):
     inline = path.suffix.lower() in {".pdf", ".png", ".jpg", ".jpeg", ".txt"}
     kind = mimetypes.guess_type(path.name)[0] if inline else "application/octet-stream"
     return FileResponse(path, media_type=kind, filename=doc.original_filename, content_disposition_type="inline" if inline else "attachment",
-                        headers={"Content-Security-Policy": "sandbox; default-src 'none'; frame-ancestors 'self'"} if path.suffix.lower() != ".pdf" else {})
+                        headers={"Content-Security-Policy": "frame-ancestors 'self'" if path.suffix.lower() == ".pdf" else "sandbox; default-src 'none'"})
 
 
 # --- jobs -------------------------------------------------------------------
@@ -574,6 +574,7 @@ def edit_assessment(aid: int, p: AssessmentEdit, db: Session = Depends(get_db)):
         if k in {"title", "module"} and v is None:
             continue
         setattr(row, k, v)
+    row.status = "confirmed"  # the person has now checked these values
     db.commit()
     return row
 

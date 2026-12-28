@@ -14,6 +14,8 @@ class AcademicQuestionRequest(BaseModel):
     topic: str | None = Field(default=None, max_length=160)
     limit: int = Field(default=8, ge=1, le=20)
     allow_general_knowledge: bool = False
+    mode: str = Field(default="course", pattern="^(course|course_plus|socratic|exam|coursework|problem)$")
+    context_text: str | None = Field(default=None, max_length=20000)
 
 
 class AssessmentCreate(BaseModel):

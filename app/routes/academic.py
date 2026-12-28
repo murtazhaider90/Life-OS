@@ -58,6 +58,8 @@ def ask(payload: AcademicQuestionRequest, db: Session = Depends(get_db)):
         topic=payload.topic,
         limit=payload.limit,
         allow_general_knowledge=payload.allow_general_knowledge,
+        mode=payload.mode,
+        context_text=payload.context_text,
     )
 
 

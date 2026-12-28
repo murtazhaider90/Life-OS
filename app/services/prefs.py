@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import json
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
+from ..config import get_settings
 from ..os_models import AppSetting
 
 
@@ -36,6 +38,7 @@ class ClassBand(BaseModel):
 
 
 class Preferences(BaseModel):
+    timezone: str = Field(default_factory=lambda: get_settings().timezone, max_length=60)
     day_start: int = Field(default=8, ge=0, le=23)
     day_end: int = Field(default=22, ge=1, le=24)
     protected: list[Protected] = [
@@ -55,6 +58,14 @@ class Preferences(BaseModel):
     classification_bands: list[ClassBand] = []
     study_year_weights: dict[str, float] = {}
 
+    @field_validator("timezone")
+    @classmethod
+    def _zone(cls, v):
+        try:
+            return ZoneInfo(v).key
+        except (ZoneInfoNotFoundError, ValueError, OSError) as exc:
+            raise ValueError("unknown timezone") from exc
+
     @model_validator(mode="after")
     def _window(self):
         if self.day_end <= self.day_start:
@@ -73,4 +84,10 @@ def save(db: Session, changes: dict) -> Preferences:
     row.value_json = json.dumps(prefs.model_dump())
     db.add(row)
     db.commit()
+    apply_timezone(prefs)
     return prefs
+
+
+def apply_timezone(prefs: Preferences) -> None:
+    """Every module reads the zone from settings, so changing it there changes it everywhere."""
+    get_settings().timezone = prefs.timezone

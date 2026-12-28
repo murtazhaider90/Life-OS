@@ -3,6 +3,7 @@ from datetime import datetime, date, timezone
 from sqlalchemy import Boolean, Date, Enum, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .db import Base
+from .config import get_settings
 from .timeutil import UTCDateTime
 
 
@@ -63,6 +64,8 @@ class CalendarEvent(Base):
     source_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
     recurrence: Mapped[str | None] = mapped_column(String(300), nullable=True)  # RFC 5545 RRULE
     travel_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    # Repeats follow the clock of the place they happen, even while you are elsewhere.
+    timezone: Mapped[str | None] = mapped_column(String(60), nullable=True, default=lambda: get_settings().timezone)
 
 
 class StudySession(Base):

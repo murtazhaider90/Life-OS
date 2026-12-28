@@ -164,7 +164,7 @@ def search_course(
             continue
         if topic and topic.casefold() not in ((doc.topic or "") + " " + (chunk.section or "") + " " + chunk.content).casefold():
             continue
-        authority = source_priority(doc.document_type)
+        authority = source_priority(doc.document_type) - (45 if doc.source.endswith("archive") else 0)
         results.append({
             "chunk_id": chunk.id, "document_id": doc.id, "title": doc.title, "module": doc.module, "topic": doc.topic,
             "week": doc.week, "document_type": doc.document_type, "academic_year": doc.academic_year, "page": chunk.page,

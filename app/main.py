@@ -32,7 +32,7 @@ from .routes import (
 from .services.adguard import AdGuardNotConfigured, AdGuardRequestError, adguard_configured
 from .services.ai import ai_provider_status
 from .security import guard_requests
-from .services import backup
+from .services import backup, prefs
 from .services.activity import prune_raw_activity
 from .services.course_ingestion import scan_watched
 from .services.focus import reconcile_expired_focus_mode
@@ -76,6 +76,8 @@ async def _maintenance_loop() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    with SessionLocal() as db:
+        prefs.apply_timezone(prefs.load(db))
     worker = None
     maintenance = None
     if get_settings().background_jobs:
@@ -121,7 +123,7 @@ def health():
 
 @app.get("/")
 def home(request: Request):
-    return templates.TemplateResponse(request=request, name="index.html")
+    return templates.TemplateResponse(request=request, name="index.html", context={"timezone": get_settings().timezone})
 
 
 for router in (

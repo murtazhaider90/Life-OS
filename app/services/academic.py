@@ -80,6 +80,10 @@ def _weight(text: str) -> float | None:
     return value if 0 <= value <= 100 else None
 
 
+# "A boundary layer is ..." states a fact; an outcome says what the student will do.
+_PROSE = re.compile(r"^(?:[A-Z][\w'’-]*\s+){0,6}(?:is|are|was|were|has|have|occurs?|becomes?|gives?|varies|assumes|measures|resists?)\b")
+
+
 def _objective_candidate(segment: str) -> str | None:
     lowered = segment.casefold()
     direct = re.search(
@@ -139,6 +143,9 @@ def analyse_document_structure(db: Session, document_id: int, *, persist: bool =
 
     for chunk in chunks:
         segments = _segments(chunk.content)
+        # A new section ends an objectives list; its prose is teaching, not an outcome.
+        if chunk.section and not re.search(r"learning (?:outcomes|objectives)", chunk.section, re.I):
+            objective_mode = 0
         for segment in segments:
             lowered = segment.casefold()
             is_heading = any(
@@ -170,7 +177,7 @@ def analyse_document_structure(db: Session, document_id: int, *, persist: bool =
                     "deadline" in lowered or "weight" in lowered or "%" in segment
                 ):
                     objective_mode = 0
-                elif 12 <= len(segment) <= 400:
+                elif 12 <= len(segment) <= 400 and not _PROSE.search(segment):
                     objective_rows.append({
                         "objective": segment.strip(" .;:"),
                         "source_chunk_id": chunk.id,
@@ -206,15 +213,20 @@ def analyse_document_structure(db: Session, document_id: int, *, persist: bool =
 
     criteria = _criteria_from_document(doc, chunks)
     if doc.document_type in {"coursework_spec", "marking_criteria"}:
-        assessment_rows.insert(0, {
-            "title": doc.title,
+        # A brief describes one assessment, so every date and weighting in it belongs to that one.
+        body = [s for c in chunks for s in _segments(c.content)]
+        due = next((d for s in body if re.search(r"deadline|due|submi", s, re.I) and (d := _parse_explicit_date(s))), None)
+        worth = next((w for s in body if re.search(r"worth|weight|of the (?:module|final)", s, re.I) and not re.search(r"late|penalt|per day", s, re.I)
+                      and (w := _weight(s)) is not None), None)
+        assessment_rows = [{
+            "title": re.sub(r"\.(?:pdf|docx|md|txt)$", "", doc.title, flags=re.I),
             "assessment_type": "coursework" if doc.document_type == "coursework_spec" else "assessment",
-            "deadline": None,
-            "weight_percent": None,
+            "deadline": due if doc.document_type == "coursework_spec" else None,
+            "weight_percent": worth if doc.document_type == "coursework_spec" else None,
             "brief": chunks[0].content[:6000] if chunks else None,
             "source_chunk_id": chunks[0].id if chunks else None,
             "page": chunks[0].page if chunks else None,
-        })
+        }]
 
     # De-duplicate in-memory before persistence.
     seen_obj: set[tuple[int, str]] = set()
@@ -255,6 +267,26 @@ def analyse_document_structure(db: Session, document_id: int, *, persist: bool =
                 Assessment.source_document_id == doc.id,
                 Assessment.title == row["title"],
             ))
+            archived = doc.source.endswith("archive")
+            stated = {"document_id": doc.id, "document": doc.title, "page": row["page"], "archived": archived,
+                      "deadline": row["deadline"].isoformat() if row["deadline"] else None, "weight_percent": row["weight_percent"]}
+            if exists is None:
+                exists = _same_assessment(db, doc, row)
+                if exists is None and doc.document_type == "marking_criteria":
+                    if criteria:
+                        exists = _only_coursework(db, doc.module)
+                if exists is not None:
+                    merged = [e for e in json.loads(exists.evidence_json) if e["document_id"] != doc.id] + [stated]
+                    exists.evidence_json = json.dumps(merged)
+                    current = next((e for e in merged if e["document_id"] == exists.source_document_id), None)
+                    if current and current["archived"] and not archived and doc.document_type != "marking_criteria":
+                        # This year's document outranks an archived one.
+                        exists.deadline, exists.weight_percent = row["deadline"] or exists.deadline, row["weight_percent"] or exists.weight_percent
+                        exists.source_document_id, exists.source_chunk_id, exists.page = doc.id, row["source_chunk_id"], row["page"]
+                    elif doc.document_type == "coursework_spec":
+                        # The brief is where the requirements live.
+                        exists.source_document_id, exists.source_chunk_id, exists.page = doc.id, row["source_chunk_id"], row["page"]
+                        exists.brief = row["brief"]
             if exists:
                 # Fill only missing facts; never silently overwrite a conflicting source.
                 if exists.deadline is None and row["deadline"] is not None:
@@ -272,6 +304,7 @@ def analyse_document_structure(db: Session, document_id: int, *, persist: bool =
                 weight_percent=row["weight_percent"],
                 brief=row["brief"],
                 criteria_json=json.dumps(criteria),
+                evidence_json=json.dumps([stated]),
                 source_document_id=doc.id,
                 source_chunk_id=row["source_chunk_id"],
                 page=row["page"],
@@ -290,6 +323,48 @@ def analyse_document_structure(db: Session, document_id: int, *, persist: bool =
         "learning_objectives": objective_rows,
         "assessments": assessment_rows,
     }
+
+
+_GENERIC = {"coursework", "assignment", "assessment", "brief", "report", "module", "final", "the", "and", "specification", "marking", "rubric", "criteria"}
+
+
+def _title_words(title: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]{3,}|\d+", title.casefold()) if w not in _GENERIC}
+
+
+def _same_assessment(db: Session, doc: CourseDocument, row: dict) -> Assessment | None:
+    """The assessment another document in this module already describes, if the match is clear."""
+    words, exam = _title_words(row["title"]), row["assessment_type"] == "exam"
+    for a in db.scalars(select(Assessment).where(Assessment.module == doc.module, Assessment.source_document_id != doc.id)):
+        if exam != (a.assessment_type == "exam"):
+            continue
+        if a.title.casefold() == row["title"].casefold():
+            return a
+        same_facts = row["deadline"] and a.deadline and abs((a.deadline - row["deadline"]).total_seconds()) < 86400
+        theirs = _title_words(a.title)
+        shared = {w for w in words & theirs if not w.isdigit()}
+        if same_facts and (shared or row["weight_percent"] == a.weight_percent is not None) or (len(shared) >= 2 and len(shared) >= 0.6 * min(len(words), len(theirs))):
+            return a
+    return None
+
+
+def _only_coursework(db: Session, module: str) -> Assessment | None:
+    rows = db.scalars(select(Assessment).where(Assessment.module == module, Assessment.assessment_type != "exam")).all()
+    return rows[0] if len(rows) == 1 else None
+
+
+def assessment_conflicts(a: Assessment) -> list[str]:
+    """Human-readable disagreements between the documents that describe this assessment."""
+    out, evidence = [], json.loads(a.evidence_json or "[]")
+    for field, label in (("deadline", "date"), ("weight_percent", "weighting")):
+        values: dict[str, list[str]] = {}
+        for e in evidence:
+            if e.get(field) is not None:
+                shown = datetime.fromisoformat(e[field]).strftime("%d %b %Y") if field == "deadline" else f"{e[field]:g}%"
+                values.setdefault(shown, []).append(e["document"] + (" (archived)" if e.get("archived") else ""))
+        if len(values) > 1:
+            out.append(f"{label}: " + " but ".join(f"{v} in {', '.join(d)}" for v, d in values.items()))
+    return out
 
 
 def _fact_tokens(content: str) -> dict[str, set[str]]:

@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from dateutil.rrule import rrulestr
 from sqlalchemy import or_, select
@@ -43,9 +44,9 @@ def occurrences(db: Session, start: datetime, end: datetime) -> list[Occurrence]
         CalendarEvent.starts_at < end,
         or_(CalendarEvent.ends_at > start, CalendarEvent.recurrence.is_not(None)),
     )).all()
-    tz = local_tz()
     for e in rows:
-        first, length = to_local(e.starts_at), e.ends_at - e.starts_at
+        tz = ZoneInfo(e.timezone) if e.timezone else local_tz()
+        first, length = e.starts_at.astimezone(tz), e.ends_at - e.starts_at
         starts = [first]
         if e.recurrence:
             naive = first.replace(tzinfo=None)
@@ -53,12 +54,13 @@ def occurrences(db: Session, start: datetime, end: datetime) -> list[Occurrence]
             if "UNTIL=" in until_ok:  # dateutil needs UNTIL naive when DTSTART is naive
                 until_ok = ";".join(p.rstrip("Z") if p.startswith("UNTIL=") else p for p in until_ok.split(";"))
             rule = rrulestr(until_ok, dtstart=naive)
-            lo = to_local(start - length).replace(tzinfo=None)
-            hi = to_local(end).replace(tzinfo=None)
+            lo = (to_local(start) - length).astimezone(tz).replace(tzinfo=None)
+            hi = to_local(end).astimezone(tz).replace(tzinfo=None)
             starts = [d.replace(tzinfo=tz) for d in rule.between(lo, hi, inc=True)[:MAX_OCCURRENCES]]
         for s in starts:
             if s < end and s + length > start:
-                out.append(Occurrence(e.id, e.title, s, s + length, e.event_type, e.travel_minutes or 0, bool(e.recurrence)))
+                a = to_local(s)
+                out.append(Occurrence(e.id, e.title, a, to_local((s.astimezone(timezone.utc) + length)), e.event_type, e.travel_minutes or 0, bool(e.recurrence)))
     return sorted(out, key=lambda o: o.start)
 
 
@@ -104,6 +106,8 @@ def import_ics(db: Session, data: bytes, source: str = "ics_import") -> dict:
             created += 1
         else:
             updated += 1
+        zone = getattr(s.tzinfo, "key", None) if s.tzinfo else None
+        row.timezone = zone if zone and zone != "UTC" else local_tz().key
         row.title, row.starts_at, row.ends_at, row.event_type, row.recurrence = title, s, e, kind, rule
         if to_local(row.ends_at) <= to_local(row.starts_at):
             db.expunge(row) if row.id is None else db.refresh(row)

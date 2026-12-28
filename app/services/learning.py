@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..academic_models import LearningObjective, MistakeRecord
-from ..models import ProvenanceType, StudyAttempt, StudySession
+from ..models import CourseDocument, ProvenanceType, StudyAttempt, StudySession
 from ..os_models import MemoryItem, ReviewCard
 from ..timeutil import utcnow
 
@@ -82,6 +82,8 @@ def topic_states(db: Session, as_of: datetime | None = None, module: str | None 
     objectives: dict[tuple, int] = defaultdict(int)
     for o in db.scalars(select(LearningObjective).where(LearningObjective.topic.is_not(None))):
         objectives[key(o.module, o.topic)] += 1
+    taught = {key(m, t) for m, t in db.execute(select(CourseDocument.module, CourseDocument.topic).where(
+        CourseDocument.module.is_not(None), CourseDocument.topic.is_not(None), CourseDocument.superseded_by.is_(None)))}
     cards = {key(c.module, c.topic): c for c in db.scalars(select(ReviewCard))}
     mistakes: dict[tuple, list[MistakeRecord]] = defaultdict(list)
     for m in db.scalars(select(MistakeRecord).where(MistakeRecord.resolved.is_(False))):
@@ -90,7 +92,7 @@ def topic_states(db: Session, as_of: datetime | None = None, module: str | None 
         MemoryItem.predicate == "self_reported_difficulty", MemoryItem.status == "active"))}
 
     out = []
-    for k in sorted({*attempts, *sessions, *objectives, *mistakes}, key=lambda x: (x[0].casefold(), x[1].casefold())):
+    for k in sorted({*attempts, *sessions, *objectives, *mistakes, *taught}, key=lambda x: (x[0].casefold(), x[1].casefold())):
         mod, topic = k
         if module and mod.casefold() != module.casefold():
             continue

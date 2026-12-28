@@ -262,9 +262,9 @@ def _solve(work, free_by_day, origin, gap, cap, taken, day_load, hint, previous,
                 days.append(x)
                 load_[d].append(n * x)
                 # Sooner is better, more so for valuable work; keep yesterday's plan when it costs nothing.
-                terms.append(-(d * (2 + w.value // 60)) * x)
+                terms.append(-(d * (2 + w.value // 25)) * x)
                 if previous.get(key) == d:
-                    terms.append(6 * x)
+                    terms.append(3 * x)
                 if period_slots and period_slots[d]:
                     a, b = period_slots[d]
                     inside = m.NewBoolVar("")

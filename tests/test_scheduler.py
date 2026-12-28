@@ -137,3 +137,20 @@ def test_never_overlaps_property(events, tasks, solver, offset):
             assert b["starts_at"] >= now
             for a, n in events:
                 assert b["ends_at"] <= MON + timedelta(minutes=15 * a + 7) or b["starts_at"] >= MON + timedelta(minutes=15 * (a + n) + 7)
+
+
+def test_travelling_moves_the_day_but_not_the_lecture(db):
+    from app.config import get_settings
+
+    s, home = get_settings(), get_settings().timezone
+    ev(db, "Lecture", datetime(2027, 2, 1, 10, 0, tzinfo=TZ), 1, recurrence="FREQ=WEEKLY")
+    try:
+        prefs.save(db, {"timezone": "Asia/Karachi"})
+        occ = occurrences(db, datetime(2027, 3, 1, tzinfo=timezone.utc), datetime(2027, 4, 10, tzinfo=timezone.utc))
+        assert {o.start.hour for o in occ if o.start.month == 3 and o.start.day < 28} == {15}
+        assert {o.start.hour for o in occ if o.start > datetime(2027, 3, 29, tzinfo=timezone.utc)} == {14}  # BST at home
+        task(db, minutes=60)
+        first = scheduler.build_schedule(db, now=datetime(2027, 2, 2, 1, 0, tzinfo=timezone.utc))["blocks"][0]
+        assert to_local(first["starts_at"]).hour >= 8 and str(to_local(first["starts_at"]).tzinfo) == "Asia/Karachi"
+    finally:
+        s.timezone = home

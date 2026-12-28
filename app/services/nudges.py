@@ -12,6 +12,7 @@ from ..academic_models import Assessment, LearningObjective
 from ..models import CourseDocument, StudyAttempt, StudySession, Task
 from ..os_models import ActionProposal, Nudge, Schedule, ScheduleBlock
 from ..timeutil import local_now, to_local, utcnow
+from .academic import assessment_conflicts
 from .calendar import occurrences
 from .learning import topic_states
 from .prefs import load
@@ -56,6 +57,9 @@ def _candidates(db: Session, now: datetime) -> list[dict]:
         if t and not t.completed and minutes > 1.25 * t.duration_minutes and minutes - t.duration_minutes >= 20:
             add(f"overrun:{tid}:{minutes // 60}", "overrun", f"“{t.title}” has taken {minutes} minutes against an estimate of {t.duration_minutes}. How much is left?", ["recorded sessions"], 2)
 
+    for a in db.scalars(select(Assessment).where((Assessment.deadline > now) | Assessment.deadline.is_(None), Assessment.score_percent.is_(None))):
+        if a.status != "confirmed" and (clash := assessment_conflicts(a)):
+            add(f"conflict:{a.id}", "source_conflict", f"Your documents disagree about “{a.title}”: {clash[0]}. Check which is right in Grades.", clash, 3)
     states = topic_states(db, now)
     measured = {(s["module"], s["topic"]) for s in states if s["scored_questions"]}
     for a in db.scalars(select(Assessment).where(Assessment.deadline > now, Assessment.deadline < now + timedelta(days=21), Assessment.score_percent.is_(None))):
@@ -75,7 +79,7 @@ def _candidates(db: Session, now: datetime) -> list[dict]:
         add(f"review:{now:%G-%V}:{s['module']}:{s['topic']}", "review_due", f"{s['topic']}: {why}. Five questions would settle it.", s["reasons"], 1, f"quiz me on {s['topic']}")
     fresh = db.scalars(select(CourseDocument).where(CourseDocument.ingested_at > now - timedelta(hours=24), CourseDocument.module.is_(None))).all()
     if fresh:
-        add(f"unfiled:{now:%Y-%m-%d}", "unfiled_documents", f"{len(fresh)} new document(s) have no module, so I left them unassigned.", [d.title for d in fresh[:4]], 1)
+        add(f"unfiled:{now:%Y-%m-%d}", "unfiled_documents", "One new document has no module, so I left it unassigned." if len(fresh) == 1 else f"{len(fresh)} new documents have no module, so I left them unassigned.", [d.title for d in fresh[:4]], 1)
     return out
 
 

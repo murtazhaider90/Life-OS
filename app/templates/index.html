@@ -1,221 +1,44 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-tz="{{ timezone }}">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Personal AI Life OS</title>
-  <link rel="stylesheet" href="/static/styles.css" />
-  <link rel="stylesheet" href="/static/academic.css" />
+  <link rel="icon" href="/static/icon.svg">
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <main>
-    <header class="hero">
-      <div>
-        <h1>Personal AI Life OS</h1>
-        <p>Plan the week, learn from your actual material, and adapt from evidence.</p>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="shell">
+    <nav class="rail" aria-label="Workspaces">
+      <a class="brand" href="#/">Life OS</a>
+      <div id="nav"></div>
+      <div class="rail-foot">
+        <button class="quiet" id="open-palette"><span>Search</span><kbd>Ctrl K</kbd></button>
       </div>
-      <span id="system-status" class="pill">Loading…</span>
-    </header>
-
-    <section class="grid top-grid">
-      <article class="card accent">
-        <h2>Right now</h2>
-        <div id="next-action">Loading your next action…</div>
-      </article>
-      <article class="card">
-        <h2>Planning load</h2>
-        <div id="context-summary">No context loaded yet.</div>
-      </article>
-      <article class="card">
-        <h2>This week</h2>
-        <div id="week-summary">No weekly plan loaded.</div>
-        <button id="generate-week">Generate / refresh weekly plan</button>
-      </article>
-    </section>
-
-    <section class="card academic-wide">
-      <div class="academic-header">
-        <div>
-          <h2>Academic Brain</h2>
-          <p class="muted">Grounded in your uploaded university material. Important claims stay tied to document/page evidence.</p>
+    </nav>
+    <main id="main" tabindex="-1"></main>
+    <aside id="assistant" class="assistant" aria-label="Assistant">
+      <header><h2>Assistant</h2><label class="check"><input type="checkbox" id="voice"> Read aloud</label><button class="quiet" id="assistant-hide">Hide</button></header>
+      <div id="talk" class="talk" role="log" aria-live="polite"></div>
+      <form id="say">
+        <div id="attached" class="attached" hidden></div>
+        <textarea id="say-text" rows="2" aria-label="Message" placeholder="Tell me what's going on"></textarea>
+        <div class="say-row">
+          <button type="button" class="quiet" id="mic">Speak</button>
+          <button type="button" class="quiet" id="attach">Attach text</button>
+          <button class="primary" id="send">Send</button>
         </div>
-        <span id="academic-mode" class="pill">Loading…</span>
-      </div>
-
-      <div class="academic-grid">
-        <form id="academic-upload-form" class="stack">
-          <h3>Ingest course material</h3>
-          <input name="module" placeholder="Module name" required />
-          <input name="academic_year" placeholder="Academic year, e.g. 2026/27" />
-          <label>
-            PDFs, Word, PowerPoint, TXT or Markdown
-            <input name="files" type="file" multiple accept=".pdf,.docx,.pptx,.txt,.md,.markdown" required />
-          </label>
-          <button type="submit">Ingest selected files</button>
-          <small>For whole folders with subfolders/week structure, use the local folder importer documented below the dashboard.</small>
-        </form>
-
-        <form id="academic-ask-form" class="stack">
-          <h3>Ask your material</h3>
-          <input name="module" placeholder="Module filter (optional)" />
-          <textarea name="question" rows="5" placeholder="e.g. Explain the assumptions behind Bernoulli's equation from my course material" required></textarea>
-          <label class="assistant-toggle">
-            <input name="allow_general" type="checkbox" />
-            Allow clearly-labelled general model knowledge if sources are insufficient
-          </label>
-          <button type="submit">Ask Academic Brain</button>
-        </form>
-
-        <div class="stack">
-          <h3>Learning priorities</h3>
-          <div id="academic-summary" class="muted">No academic status loaded yet.</div>
-          <div class="button-row academic-buttons">
-            <button id="academic-revision" type="button">Build revision plan</button>
-            <button id="academic-revision-tasks" type="button">Add revision tasks</button>
-          </div>
-          <button id="academic-refresh" type="button" class="secondary">Refresh academic status</button>
-        </div>
-      </div>
-
-      <div id="academic-answer" class="academic-output" hidden></div>
-      <div class="academic-lists">
-        <div>
-          <h3>Modules</h3>
-          <div id="academic-modules" class="muted">None yet.</div>
-        </div>
-        <div>
-          <h3>Assessments</h3>
-          <div id="academic-assessments" class="muted">None yet.</div>
-        </div>
-      </div>
-    </section>
-
-    <section class="grid">
-      <article class="card">
-        <h2>Quick add task</h2>
-        <form id="task-form" class="stack">
-          <input name="title" placeholder="Task title" required />
-          <div class="two">
-            <input name="module" placeholder="Module" />
-            <input name="topic" placeholder="Topic" />
-          </div>
-          <input name="source_material" placeholder="Source material / tutorial / notes" />
-          <div class="three">
-            <label>Minutes<input name="duration" type="number" min="5" max="480" value="45" /></label>
-            <label>Priority<input name="priority" type="number" min="1" max="5" value="3" /></label>
-            <label>Difficulty<input name="difficulty" type="number" min="1" max="5" value="3" /></label>
-          </div>
-          <label>Deadline<input name="deadline" type="datetime-local" /></label>
-          <button type="submit">Add task</button>
-        </form>
-      </article>
-
-      <article class="card">
-        <h2>Add commitment</h2>
-        <form id="calendar-form" class="stack">
-          <input name="title" placeholder="Lecture / appointment / event" required />
-          <label>Starts<input name="starts_at" type="datetime-local" required /></label>
-          <label>Ends<input name="ends_at" type="datetime-local" required /></label>
-          <input name="event_type" placeholder="Type (lecture, appointment…)" value="fixed" />
-          <button type="submit">Add to calendar</button>
-        </form>
-      </article>
-
-      <article class="card">
-        <h2>30-second check-in</h2>
-        <form id="state-form" class="stack">
-          <div class="two">
-            <label>Energy 1–5<input name="energy" type="number" min="1" max="5" /></label>
-            <label>Focus 1–5<input name="focus" type="number" min="1" max="5" /></label>
-          </div>
-          <button type="submit">Save check-in</button>
-        </form>
-        <hr />
-        <h3>Log sleep</h3>
-        <form id="sleep-form" class="stack">
-          <label>Sleep start<input name="sleep_start" type="datetime-local" required /></label>
-          <label>Wake time<input name="sleep_end" type="datetime-local" required /></label>
-          <label>Quality 1–5<input name="quality" type="number" min="1" max="5" /></label>
-          <button type="submit">Save sleep</button>
-        </form>
-      </article>
-
-      <article class="card">
-        <h2>Training & meals</h2>
-        <form id="training-form" class="stack">
-          <label>Training start<input name="starts_at" type="datetime-local" required /></label>
-          <div class="two">
-            <label>Minutes<input name="duration" type="number" min="1" max="1440" value="45" required /></label>
-            <label>Intensity 1–5<input name="intensity" type="number" min="1" max="5" /></label>
-          </div>
-          <input name="modality" placeholder="Gym / run / football / etc." />
-          <button type="submit">Save training</button>
-        </form>
-        <hr />
-        <form id="meal-form" class="stack">
-          <label>Meal time<input name="consumed_at" type="datetime-local" required /></label>
-          <div class="two">
-            <input name="meal_type" placeholder="Breakfast / lunch / dinner" required />
-            <label>Size 1–5<input name="size_rating" type="number" min="1" max="5" /></label>
-          </div>
-          <button type="submit">Save meal context</button>
-        </form>
-      </article>
-
-      <article class="card">
-        <h2>Focus mode</h2>
-        <div id="focus-status">Checking integration…</div>
-        <form id="focus-domain-form" class="inline-form">
-          <input name="domain" placeholder="reddit.com" required />
-          <button type="submit">Add domain</button>
-        </form>
-        <div id="focus-domains" class="muted"></div>
-        <div class="button-row">
-          <button id="focus-apply">Block for 45 min</button>
-          <button id="focus-release" class="secondary">Release</button>
-        </div>
-        <p class="muted">Changing network rules always requires an explicit click. Life OS never silently enables blocking.</p>
-      </article>
-    </section>
-
-    <section class="grid">
-      <article class="card"><h2>Tasks</h2><div id="tasks"></div></article>
-      <article class="card"><h2>Calendar</h2><div id="calendar"></div></article>
-    </section>
-
-    <section id="toast" class="toast" hidden></section>
-
-    <footer>
-      <p>Grounding rule: facts, observations, estimates, inferences, recommendations and source material stay separate. Missing data stays missing.</p>
-      <a href="/docs">Open API / advanced controls</a>
-    </footer>
-  </main>
-
-  <button id="assistant-launcher" class="assistant-launcher" aria-label="Open Life OS assistant">✦</button>
-
-  <aside id="assistant-panel" class="assistant-panel" aria-label="Life OS assistant" aria-hidden="true">
-    <header class="assistant-header">
-      <div>
-        <strong>Life OS Assistant</strong>
-        <small id="assistant-mode">Voice + text</small>
-      </div>
-      <button id="assistant-close" class="icon-button" aria-label="Close assistant">×</button>
-    </header>
-    <div id="assistant-question" class="assistant-question" hidden></div>
-    <div id="assistant-messages" class="assistant-messages" aria-live="polite"></div>
-    <div class="assistant-controls">
-      <label class="assistant-toggle"><input id="assistant-speak" type="checkbox" /> Speak replies</label>
-      <div class="assistant-input-row">
-        <button id="assistant-mic" class="mic-button" type="button" aria-label="Speak to Life OS">🎙</button>
-        <input id="assistant-input" autocomplete="off" placeholder="Type or talk…" />
-        <button id="assistant-send" type="button">Send</button>
-      </div>
-      <small id="assistant-privacy" class="muted">Raw conversation transcripts are not stored in the Life OS database.</small>
-    </div>
-  </aside>
-
-  <script src="/static/app.js"></script>
-  <script src="/static/academic.js"></script>
-  <script src="/static/assistant.js"></script>
+      </form>
+    </aside>
+  </div>
+  <button id="assistant-show" class="fab" hidden>Assistant</button>
+  <dialog id="palette" aria-label="Search and commands"><input id="palette-input" placeholder="Search, or type what you want done" aria-label="Search"><ul id="palette-list" role="listbox"></ul></dialog>
+  <dialog id="modal"></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script defer src="/static/vendor/katex/katex.min.js"></script>
+  <script type="module" src="/static/main.js"></script>
 </body>
 </html>
