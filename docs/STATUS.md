@@ -48,5 +48,5 @@ Statuses: **Verified** (implemented, usable, tested) · **Unverified** (implemen
 | 20 | Provenance kept distinct | yes | Partial | memory, learning, assessments; less visible for tasks |
 | 21 | Security | open to other websites | Verified | `test_security.py`, SECURITY.md |
 | 21 | Backup, restore, export, safe upgrade | one column check | Verified | scenario H, backup test |
-| 22 | Setup, update, diagnostics | manual | see CI | no signed installer |
+| 22 | Setup, update, diagnostics | manual | Verified | CI installs, starts, uses and stops it on Windows. The update script is only syntax-checked; no signed installer |
 | 22 | Raspberry Pi, remote web access | none | Not implemented | |

@@ -6,6 +6,7 @@ from ctypes import wintypes
 import json
 import os
 from pathlib import Path
+import queue
 import subprocess
 import sys
 import threading
@@ -85,6 +86,8 @@ class LifeOSSidecar:
 
         self.user32 = ctypes.windll.user32
         self.kernel32 = ctypes.windll.kernel32
+        # Only the main thread may touch the window; workers hand their updates over here.
+        self.ui: queue.SimpleQueue = queue.SimpleQueue()
         self.nudge: dict | None = None
         self.proposal_id: int | None = None
         self.attached: str | None = None
@@ -223,6 +226,8 @@ class LifeOSSidecar:
         while self.user32.PeekMessageW(ctypes.byref(msg), None, WM_HOTKEY, WM_HOTKEY, PM_REMOVE):
             if msg.wParam == HOTKEY_ID:
                 self.toggle()
+        while not self.ui.empty():
+            self.ui.get()()
         self.root.after(POLL_MS, self._poll_hotkey)
 
     def _initial_refresh(self) -> None:
@@ -238,10 +243,10 @@ class LifeOSSidecar:
             # The server applies quiet hours, focus sessions and the daily limit.
             nudge = self.client.next_nudge() if self.preferences.get("proactive_prompts", True) else None
         except LifeOSConnectionError:
-            self.root.after(0, self._set_offline)
+            self.ui.put(self._set_offline)
             return
 
-        self.root.after(0, lambda: self._set_online(health, nudge, initial))
+        self.ui.put(lambda: self._set_online(health, nudge, initial))
 
     def _set_offline(self) -> None:
         self.server_online = False
@@ -357,7 +362,7 @@ class LifeOSSidecar:
                 proposal_id = proposal["id"]
         except (LifeOSConnectionError, ValueError) as exc:
             reply = f"That didn't work: {exc}"
-        self.root.after(0, lambda: self._finish_reply(reply, proposal_id))
+        self.ui.put(lambda: self._finish_reply(reply, proposal_id))
 
     def _finish_reply(self, reply: str, proposal_id: int | None = None) -> None:
         self._append("assistant", reply)
