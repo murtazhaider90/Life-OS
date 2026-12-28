@@ -15,7 +15,8 @@ class TaskCreate(BaseModel):
     objective: str | None = None
     expected_output: str | None = None
     source_material: str | None = None
-    duration_minutes: int = Field(default=30, ge=5, le=480)
+    duration_minutes: int = Field(default=30, ge=5, le=2400)
+    project_id: int | None = None
     difficulty: int = Field(default=3, ge=1, le=5)
     priority: int = Field(default=3, ge=1, le=5)
     deadline: datetime | None = None
@@ -157,6 +158,10 @@ class StudyAttemptCreate(BaseModel):
     total_count: int | None = Field(default=None, ge=1)
     confidence: int | None = Field(default=None, ge=1, le=5)
     difficulty: int | None = Field(default=None, ge=1, le=5)
+    duration_seconds: int | None = Field(default=None, ge=0, le=86400)
+    hints_used: int | None = Field(default=None, ge=0, le=20)
+    confidence_after: int | None = Field(default=None, ge=1, le=5)
+    error_type: str | None = Field(default=None, max_length=80)
     source_material: str | None = Field(default=None, max_length=255)
     notes: str | None = None
 

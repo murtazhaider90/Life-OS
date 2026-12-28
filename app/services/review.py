@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..models import ActivityEvent, ActivityLabel, InferenceRecord, StudyAttempt, StudySession, Task, WeeklyPlanBlock
 from .activity import session_metrics
+from .context import weekly_context_summary
 from .learning import topic_evidence
 from .weekly_planner import get_active_weekly_plan
 from .planner import _ensure_tz
@@ -20,6 +21,13 @@ def _bounds(week_start: date) -> tuple[datetime, datetime, ZoneInfo]:
     start = datetime.combine(week_start, time(0), tzinfo=tz)
     end = start + timedelta(days=7)
     return start, end, tz
+
+
+def _physical(db: Session, week_start: date) -> dict:
+    summary = weekly_context_summary(db, week_start)
+    if not any(summary["coverage"].values()):
+        return {"status": "not_available", "reason": "no sleep, training or meal records this week; no values are invented"}
+    return {"status": "available", **summary}
 
 
 def _duration_minutes(session: StudySession, tz: ZoneInfo) -> int:
@@ -198,10 +206,7 @@ def build_weekly_review(db: Session, week_start: date) -> dict:
             "music_observation": music or {"status": "insufficient_evidence", "reason": "need at least 3 rated sessions with music on and 3 with music off"},
             "phone_usage": {"status": "not_available", "reason": "phone telemetry is not integrated"},
         },
-        "physical_context": {
-            "status": "not_available",
-            "reason": "sleep, training and meal integrations are Phase 5; no values are invented",
-        },
+        "physical_context": _physical(db, week_start),
         "planning": {
             "active_plan_version": active_plan.version if active_plan else None,
             "planned_tasks": len(planned_task_ids),

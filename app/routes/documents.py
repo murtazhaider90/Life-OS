@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -8,7 +10,7 @@ from ..config import get_settings
 from ..db import get_db
 from ..models import CourseDocument
 from ..security import require_local_or_token
-from ..services.course_ingestion import DuplicateDocumentError, ingest_document_bytes
+from ..services.course_ingestion import DuplicateDocumentError, ingest_document_bytes, library_dir
 from ..services.documents import infer_document_type
 from ..services.rag import remove_document_from_index, search_course
 
@@ -62,6 +64,7 @@ async def ingest_document(
             academic_year=academic_year,
             source="user_upload",
             analyse=True,
+            keep_copy=True,
         )
     except DuplicateDocumentError as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -72,7 +75,7 @@ async def ingest_document(
 @router.post("/documents/bulk")
 async def ingest_documents_bulk(
     files: list[UploadFile] = File(...),
-    module: str = Form(...),
+    module: str | None = Form(default=None),
     academic_year: str | None = Form(default=None),
     topic: str | None = Form(default=None),
     db: Session = Depends(get_db),
@@ -96,6 +99,7 @@ async def ingest_documents_bulk(
                 academic_year=academic_year,
                 source="user_bulk_upload",
                 analyse=True,
+                keep_copy=True,
             )
             results.append({"filename": filename, "status": "ingested", **result})
         except DuplicateDocumentError as exc:
@@ -111,6 +115,9 @@ def delete_document(document_id: int, db: Session = Depends(get_db)):
     if not doc:
         raise HTTPException(404, "course document not found")
     remove_document_from_index(db, document_id)
+    # Delete only our own copy, never a file in the user's folders.
+    if doc.stored_path and Path(doc.stored_path).parent == library_dir():
+        Path(doc.stored_path).unlink(missing_ok=True)
     title = doc.title
     db.delete(doc)
     db.commit()

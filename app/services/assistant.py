@@ -333,6 +333,7 @@ def handle_assistant_message(db: Session, text: str, now: datetime | None = None
                     f"Do {action['title']}. Start with "
                     f"{action.get('suggested_initial_minutes') or action['duration_minutes']} minutes. "
                     f"{action.get('instruction') or ''}"
+                    + (f" Why: {action['why']}" if action.get("why") else "")
                 ).strip(),
                 "action": "next_action",
                 "data": action,

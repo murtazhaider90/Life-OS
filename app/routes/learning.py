@@ -6,16 +6,14 @@ from ..db import get_db
 from ..models import StudyAttempt
 from ..schemas import StudyAttemptCreate
 from ..security import require_local_or_token
-from ..services.learning import topic_evidence
+from ..services.learning import record_attempt, topic_evidence
 
 router = APIRouter(prefix="/api/learning", tags=["learning"], dependencies=[Depends(require_local_or_token)])
 
 
 @router.post("/attempts")
 def create_attempt(payload: StudyAttemptCreate, db: Session = Depends(get_db)):
-    row = StudyAttempt(**payload.model_dump(), source="manual_input")
-    db.add(row); db.commit(); db.refresh(row)
-    return row
+    return record_attempt(db, **payload.model_dump(), source="manual_input")
 
 
 @router.get("/attempts")

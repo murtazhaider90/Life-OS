@@ -2,10 +2,11 @@ import logging
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from ..assistant.agent import respond
 from ..assistant_schemas import AssistantMessageRequest
 from ..db import get_db
 from ..security import require_local_or_token
-from ..services.assistant import assistant_prompts, handle_assistant_message
+from ..services.assistant import assistant_prompts
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/assistant", tags=["assistant"], dependencies=[Depends(require_local_or_token)])
@@ -25,7 +26,7 @@ def status(as_of: datetime | None = None, db: Session = Depends(get_db)):
 @router.post("/message")
 def message(payload: AssistantMessageRequest, db: Session = Depends(get_db)):
     try:
-        return handle_assistant_message(db, payload.text)
+        return respond(db, payload.text, conversation="legacy")
     except ValueError as exc:
         db.rollback()
         raise HTTPException(422, str(exc)) from exc

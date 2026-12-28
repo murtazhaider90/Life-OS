@@ -1,1 +1,1 @@
-"""Personal AI Life OS."""
+__version__ = "1.0.0b1"
