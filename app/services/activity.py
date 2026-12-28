@@ -16,7 +16,7 @@ def find_matching_rule(db: Session, event: ActivityEvent) -> ActivityRule | None
     rules = db.scalars(select(ActivityRule).where(ActivityRule.enabled.is_(True)).order_by(ActivityRule.id)).all()
     for rule in rules:
         if rule.target_type == "application" and event.application:
-            if event.application.casefold() == rule.pattern.casefold():
+            if event.application.casefold().removeprefix("iphone: ") == rule.pattern.casefold().removeprefix("iphone: "):
                 return rule
         elif rule.target_type == "domain" and event.domain:
             if _domain_matches(event.domain, rule.pattern):
