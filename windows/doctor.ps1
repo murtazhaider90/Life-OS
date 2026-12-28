@@ -48,6 +48,14 @@ if (Test-Path $Python) {
     }
 }
 
+if (Test-Path $Python) {
+    Write-Host ""
+    Push-Location $RepoRoot
+    & $Python -m app.cli.setup --check
+    Pop-Location
+    Write-Host ""
+}
+
 Check "Port 8000 backend health" {
     $health = Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -TimeoutSec 3
     if ($health.status -ne "ok") { throw "Health endpoint did not return ok." }
@@ -73,5 +81,5 @@ foreach ($name in "server.err.log","sidecar.err.log") {
 }
 
 Write-Host ""
-Write-Host "If anything above says FAIL, copy everything from this window and send it to me." -ForegroundColor Yellow
+Write-Host "If anything above says FAIL, copy this window when asking for help. It contains no personal data beyond file paths." -ForegroundColor Yellow
 Read-Host "Press Enter to close"

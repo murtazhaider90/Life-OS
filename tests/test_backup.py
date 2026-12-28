@@ -34,3 +34,11 @@ def test_backup_restore_and_export(tmp_path, monkeypatch):
     assert saved.execute("SELECT title FROM tasks").fetchone()[0] == "later"
     assert backup.daily() and backup.daily() is None
     assert dbmod.Base is Base
+
+
+def test_setup_keeps_unrelated_settings(tmp_path):
+    from app.cli.setup import write_env
+    env = tmp_path / ".env"
+    env.write_text("# mine\nLIFE_OS_TIMEZONE=Europe/London\nLIFE_OS_AI_MODEL=old\n")
+    write_env({"LIFE_OS_AI_MODEL": "new", "LIFE_OS_EMBED_MODEL": "e"}, env)
+    assert env.read_text() == "# mine\nLIFE_OS_TIMEZONE=Europe/London\nLIFE_OS_AI_MODEL=new\nLIFE_OS_EMBED_MODEL=e\n"

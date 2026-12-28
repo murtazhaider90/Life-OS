@@ -55,3 +55,25 @@ class LifeOSClient:
         if not text:
             raise ValueError("message cannot be empty")
         return self._request("POST", "/api/assistant/message", json={"text": text})
+
+    # 1.0 API. Planning can take several seconds, so these wait longer than a health check.
+    def _slow(self, method: str, path: str, **kwargs) -> Any:
+        return LifeOSClient(self.base_url, max(self.timeout_seconds, 90.0), self.transport)._request(method, path, **kwargs)
+
+    def say(self, text: str, conversation: str = "desktop", selected_text: str | None = None) -> dict:
+        text = text.strip()
+        if not text:
+            raise ValueError("message cannot be empty")
+        return self._slow("POST", "/api/assistant/say", json={"text": text, "conversation": conversation, "selected_text": selected_text})
+
+    def approve(self, proposal_id: int, conversation: str = "desktop") -> dict:
+        return self._slow("POST", f"/api/assistant/proposals/{proposal_id}/approve", json={"conversation": conversation})
+
+    def reject(self, proposal_id: int) -> dict:
+        return self._request("POST", f"/api/assistant/proposals/{proposal_id}/reject")
+
+    def next_nudge(self) -> dict | None:
+        return self._request("GET", "/api/nudges/next")
+
+    def dismiss_nudge(self, nudge_id: int) -> dict:
+        return self._request("POST", f"/api/nudges/{nudge_id}/dismiss")

@@ -32,7 +32,7 @@ function Get-RecordedProcess([string]$PidFile) {
 New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
 
 if (-not (Test-Path $Python)) {
-    $msg = "The virtual environment was not found at:" + $NL + $Python + $NL + $NL + "Open PowerShell in the Life-OS folder and run:" + $NL + "python -m venv .venv" + $NL + ".venv\Scripts\Activate.ps1" + $NL + 'python -m pip install -e ".[dev]"'
+    $msg = "The virtual environment was not found at:" + $NL + $Python + $NL + $NL + "Run windows\Setup-Life-OS.cmd first."
     Show-LifeOSError "Life OS setup incomplete" $msg
     exit 1
 }
@@ -64,7 +64,7 @@ if (-not $ServerRunning) {
         exit 1
     }
 
-    $deadline = (Get-Date).AddSeconds(15)
+    $deadline = (Get-Date).AddSeconds(45)
     do {
         Start-Sleep -Milliseconds 400
         try {

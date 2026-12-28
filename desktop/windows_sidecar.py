@@ -71,11 +71,11 @@ class SidecarPreferences:
 
 
 class LifeOSSidecar:
-    def __init__(self) -> None:
+    def __init__(self, client: LifeOSClient | None = None) -> None:
         if sys.platform != "win32":
             raise RuntimeError("The Windows sidecar can only run on Windows.")
 
-        self.client = LifeOSClient()
+        self.client = client or LifeOSClient()
         self.preferences = SidecarPreferences()
         self.root = tk.Tk()
         self.root.title("Life OS Assistant")
@@ -85,7 +85,10 @@ class LifeOSSidecar:
 
         self.user32 = ctypes.windll.user32
         self.kernel32 = ctypes.windll.kernel32
-        self.last_prompt_id: str | None = None
+        self.nudge: dict | None = None
+        self.proposal_id: int | None = None
+        self.attached: str | None = None
+        self.speech: subprocess.Popen | None = None
         self.server_online = False
 
         self._configure_geometry()
@@ -128,9 +131,14 @@ class LifeOSSidecar:
             foreground="#666666",
         ).pack(fill="x", pady=(2, 10))
 
-        self.prompt_frame = ttk.LabelFrame(outer, text="What I need from you", padding=8)
+        self.prompt_frame = ttk.LabelFrame(outer, text="Worth knowing", padding=8)
         self.prompt_label = ttk.Label(self.prompt_frame, text="", wraplength=370, justify="left")
         self.prompt_label.pack(fill="x")
+        prompt_buttons = ttk.Frame(self.prompt_frame)
+        prompt_buttons.pack(fill="x", pady=(6, 0))
+        self.nudge_do = ttk.Button(prompt_buttons, text="Do this", command=self._accept_nudge)
+        self.nudge_do.pack(side="left")
+        ttk.Button(prompt_buttons, text="Dismiss", command=self._dismiss_nudge).pack(side="left", padx=(6, 0))
 
         self.chat = tk.Text(
             outer,
@@ -146,7 +154,11 @@ class LifeOSSidecar:
         self.chat.tag_configure("assistant", spacing1=4, spacing3=8)
         self.chat.tag_configure("user", justify="right", spacing1=4, spacing3=8)
 
-        controls = ttk.Frame(outer)
+        self.approval = ttk.Frame(outer)
+        ttk.Button(self.approval, text="Go ahead", command=self._approve).pack(side="left")
+        ttk.Button(self.approval, text="Not now", command=self._reject).pack(side="left", padx=(6, 0))
+
+        self.controls = controls = ttk.Frame(outer)
         controls.pack(fill="x")
 
         self.input_var = tk.StringVar()
@@ -161,6 +173,8 @@ class LifeOSSidecar:
 
         options = ttk.Frame(outer)
         options.pack(fill="x", pady=(8, 0))
+        self.attach_button = ttk.Button(options, text="Attach copied text", command=self._toggle_attachment)
+        self.attach_button.pack(side="right")
 
         self.proactive_var = tk.BooleanVar(value=bool(self.preferences.get("proactive_prompts", True)))
         ttk.Checkbutton(
@@ -221,48 +235,89 @@ class LifeOSSidecar:
     def _refresh_status(self, initial: bool) -> None:
         try:
             health = self.client.health()
-            status = self.client.assistant_status()
+            # The server applies quiet hours, focus sessions and the daily limit.
+            nudge = self.client.next_nudge() if self.preferences.get("proactive_prompts", True) else None
         except LifeOSConnectionError:
             self.root.after(0, self._set_offline)
             return
 
-        questions = status.get("questions") or []
-        prompt = questions[0] if questions else None
-        self.root.after(0, lambda: self._set_online(health, prompt, initial))
+        self.root.after(0, lambda: self._set_online(health, nudge, initial))
 
     def _set_offline(self) -> None:
         self.server_online = False
         self.status_label.configure(text="Server offline")
         self.prompt_frame.pack_forget()
 
-    def _set_online(self, health: dict, prompt: dict | None, initial: bool) -> None:
+    def _set_online(self, health: dict, nudge: dict | None, initial: bool) -> None:
         self.server_online = True
         self.status_label.configure(text=f"v{health.get('version', '?')} · local")
-
-        if not prompt:
-            self.prompt_frame.pack_forget()
-            return
-
-        self.prompt_label.configure(
-            text=f"{prompt.get('prompt', '')}\n\nWhy: {prompt.get('reason', '')}"
-        )
-        if not self.prompt_frame.winfo_ismapped():
+        if nudge:
+            self.nudge = nudge
+            self.prompt_label.configure(text=nudge.get("message", ""))
+            self.nudge_do.configure(state="normal" if nudge.get("say") else "disabled")
             self.prompt_frame.pack(fill="x", pady=(0, 2), before=self.chat)
-
-        prompt_id = str(prompt.get("id") or "")
-        should_pop = (
-            bool(self.proactive_var.get())
-            and prompt_id
-            and prompt_id != self.last_prompt_id
-        )
-        self.last_prompt_id = prompt_id
-        if should_pop:
-            self.show()
-            self._append("assistant", prompt.get("prompt", "I need some information."))
+            # Raise the panel without taking the keyboard away from whatever is being typed.
+            if self.root.state() == "withdrawn":
+                self.root.deiconify()
             if self.speak_var.get():
-                self._speak_async(prompt.get("prompt", ""))
+                self._speak_async(nudge.get("message", ""))
         elif initial and self.root.state() != "withdrawn":
             self.entry.focus_set()
+
+    def _hide_nudge(self) -> dict | None:
+        nudge, self.nudge = self.nudge, None
+        self.prompt_frame.pack_forget()
+        return nudge
+
+    def _accept_nudge(self) -> None:
+        nudge = self._hide_nudge()
+        if nudge and nudge.get("say"):
+            self._submit(str(nudge["say"]))
+
+    def _dismiss_nudge(self) -> None:
+        nudge = self._hide_nudge()
+        if nudge:
+            self._run_background(self._quietly, lambda: self.client.dismiss_nudge(nudge["id"]))
+
+    @staticmethod
+    def _quietly(call) -> None:
+        try:
+            call()
+        except LifeOSConnectionError:
+            pass
+
+    def _toggle_attachment(self) -> None:
+        """The clipboard is read only when this button is pressed, and sent with one message."""
+        if self.attached:
+            self.attached = None
+        else:
+            try:
+                self.attached = self.root.clipboard_get()[:20000]
+            except tk.TclError:
+                self._append("assistant", "Copy some text first, then press this again.")
+                return
+        self.attach_button.configure(text=f"Remove {len(self.attached)} characters" if self.attached else "Attach copied text")
+
+    def _show_approval(self, proposal_id: int | None) -> None:
+        self.proposal_id = proposal_id
+        if proposal_id is None:
+            self.approval.pack_forget()
+        else:
+            self.approval.pack(fill="x", pady=(0, 8), before=self.controls)
+
+    def _approve(self) -> None:
+        proposal_id = self.proposal_id
+        self._show_approval(None)
+        if proposal_id is not None:
+            self._busy()
+            self._run_background(self._call, lambda: self.client.approve(proposal_id))
+
+    def _reject(self) -> None:
+        proposal_id = self.proposal_id
+        self._show_approval(None)
+        if proposal_id is not None:
+            self._run_background(self._quietly, lambda: self.client.reject(proposal_id))
+            self._append("assistant", "Left everything as it was.")
 
     def _append(self, role: str, text: str) -> None:
         self.chat.configure(state="normal")
@@ -273,30 +328,51 @@ class LifeOSSidecar:
 
     def send_current(self) -> None:
         text = self.input_var.get().strip()
-        if not text:
-            return
-        self.input_var.set("")
+        if text:
+            self.input_var.set("")
+            self._submit(text)
+
+    def _submit(self, text: str) -> None:
+        self._stop_speaking()
         self._append("user", text)
+        attached = self.attached
+        if attached:
+            self._toggle_attachment()
+        self._show_approval(None)
+        self._busy()
+        self._run_background(self._call, lambda: self.client.say(text, selected_text=attached))
+
+    def _busy(self) -> None:
         self.entry.configure(state="disabled")
         self.mic_button.configure(state="disabled")
-        self._run_background(self._send_message, text)
+        self.status_label.configure(text="Working…")
 
-    def _send_message(self, text: str) -> None:
+    def _call(self, request) -> None:
+        proposal_id = None
         try:
-            result = self.client.send_message(text)
+            result = request()
             reply = str(result.get("reply") or "Done.")
+            proposal = result.get("proposal") or {}
+            if proposal.get("status") == "pending":
+                proposal_id = proposal["id"]
         except (LifeOSConnectionError, ValueError) as exc:
-            reply = f"I couldn't reach Life OS safely: {exc}"
-        self.root.after(0, lambda: self._finish_reply(reply))
+            reply = f"That didn't work: {exc}"
+        self.root.after(0, lambda: self._finish_reply(reply, proposal_id))
 
-    def _finish_reply(self, reply: str) -> None:
+    def _finish_reply(self, reply: str, proposal_id: int | None = None) -> None:
         self._append("assistant", reply)
+        self._show_approval(proposal_id)
         self.entry.configure(state="normal")
         self.mic_button.configure(state="normal")
+        self.status_label.configure(text="local")
         self.entry.focus_set()
         if self.speak_var.get():
             self._speak_async(reply)
-        self._run_background(self._refresh_status, False)
+
+    def _stop_speaking(self) -> None:
+        speech, self.speech = self.speech, None
+        if speech and speech.poll() is None:
+            speech.kill()
 
     def start_voice_typing(self) -> None:
         if not self.preferences.get("voice_typing_acknowledged", False):
@@ -324,25 +400,27 @@ class LifeOSSidecar:
         if not text.strip():
             return
 
+        self._stop_speaking()
+
         def worker() -> None:
-            escaped = text.replace("'", "''")
+            # Text travels on stdin, never inside the command, so a reply cannot become code.
             command = (
                 "Add-Type -AssemblyName System.Speech; "
                 "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
                 "$s.Rate = 0; "
-                f"$s.Speak('{escaped}')"
+                "$s.Speak([Console]::In.ReadToEnd())"
             )
             encoded = base64.b64encode(command.encode("utf-16le")).decode("ascii")
             try:
-                subprocess.run(
+                self.speech = subprocess.Popen(
                     ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+                    stdin=subprocess.PIPE,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
-                    timeout=60,
-                    check=False,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
-            except (OSError, subprocess.SubprocessError):
+                self.speech.communicate(text[:900].encode("mbcs", "replace"), timeout=90)
+            except (OSError, ValueError, subprocess.SubprocessError):
                 pass
 
         threading.Thread(target=worker, daemon=True).start()
@@ -351,6 +429,7 @@ class LifeOSSidecar:
         threading.Thread(target=fn, args=args, daemon=True).start()
 
     def show(self) -> None:
+        self._stop_speaking()
         self.root.deiconify()
         self.root.lift()
         self.root.attributes("-topmost", True)
