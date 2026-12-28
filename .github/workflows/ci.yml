@@ -80,4 +80,8 @@ jobs:
           ./windows/start_life_os.ps1
           $r = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/assistant/say -ContentType application/json -Body '{"text":"add task check the installer for 30 minutes"}'
           if ($r.action -ne "add_task") { throw "unexpected reply: $($r | ConvertTo-Json)" }
+          .venv/Scripts/python -c "from app.services import vault; vault.put('ci','x'*3000); assert vault._keyring() and vault.get('ci')=='x'*3000; vault.forget('ci'); assert vault.get('ci') is None; print('Credential Manager OK')"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .venv/Scripts/python -c "from collectors.desktop_agent import idle_seconds, foreground_application as f; print('idle', idle_seconds(), 'app', f())"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           ./windows/stop_life_os.ps1

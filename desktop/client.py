@@ -75,5 +75,9 @@ class LifeOSClient:
     def next_nudge(self) -> dict | None:
         return self._request("GET", "/api/nudges/next")
 
+    def alerts(self, after: int) -> list[dict]:
+        found = self._request("GET", f"/api/alerts?after={after}")
+        return found if isinstance(found, list) else []
+
     def dismiss_nudge(self, nudge_id: int) -> dict:
         return self._request("POST", f"/api/nudges/{nudge_id}/dismiss")

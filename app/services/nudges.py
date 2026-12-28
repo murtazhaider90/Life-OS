@@ -16,6 +16,7 @@ from ..timeutil import local_now, to_local, utcnow
 from .academic import assessment_conflicts
 from .calendar import occurrences
 from .learning import topic_states
+from .mail import _PREFIX
 from .prefs import load
 from .sleep import guess_last_night
 from .scheduler import active_schedule, worked_minutes
@@ -87,7 +88,7 @@ def _candidates(db: Session, now: datetime) -> list[dict]:
         add(f"sleep:{now:%Y-%m-%d}", "sleep_check", f"It looks like you slept from about {guess['start']:%H:%M} to {guess['end']:%H:%M}. Is that right?", ["the gap between using your devices"], 1, guess["say"])
     mail = db.scalars(select(MailItem).where(MailItem.status == "new", MailItem.category.in_(["action", "meeting"]), MailItem.suspicious.is_(False), MailItem.received_at > now - timedelta(days=2))).all()
     for m in [m for m in mail if m.suggestion_json and '"deadline"' in m.suggestion_json][:1]:
-        add(f"mail:{m.id}", "mail_deadline", f"“{m.subject}” from {m.sender.split('<')[0].strip()} seems to have a deadline. It's waiting in Inbox.", [m.excerpt or ""], 2)
+        add(f"mail:{m.id}", "mail_deadline", f"“{_PREFIX.sub('', m.subject)}” from {m.sender.split('<')[0].strip()} seems to have a deadline. It's waiting in Inbox.", [m.excerpt or ""], 2)
     fresh = db.scalars(select(CourseDocument).where(CourseDocument.ingested_at > now - timedelta(hours=24), CourseDocument.module.is_(None))).all()
     if fresh:
         add(f"unfiled:{now:%Y-%m-%d}", "unfiled_documents", "One new document has no module, so I left it unassigned." if len(fresh) == 1 else f"{len(fresh)} new documents have no module, so I left them unassigned.", [d.title for d in fresh[:4]], 1)

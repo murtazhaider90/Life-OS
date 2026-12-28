@@ -29,6 +29,7 @@ KEYEVENTF_KEYUP = 0x0002
 HOTKEY_ID = 0xB051
 POLL_MS = 50
 PROMPT_POLL_MS = 5 * 60 * 1000
+ALERT_POLL_MS = 4000
 
 
 class MSG(ctypes.Structure):
@@ -101,6 +102,8 @@ class LifeOSSidecar:
         self.root.after(300, self._poll_hotkey)
         self.root.after(600, self._initial_refresh)
         self.root.after(PROMPT_POLL_MS, self._poll_prompts)
+        self.last_alert: int | None = None
+        self.root.after(ALERT_POLL_MS, self._poll_alerts)
 
     def _configure_geometry(self) -> None:
         screen_w = self.root.winfo_screenwidth()
@@ -236,6 +239,29 @@ class LifeOSSidecar:
     def _poll_prompts(self) -> None:
         self._run_background(self._refresh_status, False)
         self.root.after(PROMPT_POLL_MS, self._poll_prompts)
+
+    def _poll_alerts(self) -> None:
+        self._run_background(self._fetch_alerts)
+        self.root.after(ALERT_POLL_MS, self._poll_alerts)
+
+    def _fetch_alerts(self) -> None:
+        try:
+            found = self.client.alerts(self.last_alert or 0)
+        except LifeOSConnectionError:
+            return
+        fresh = found if self.last_alert is not None else []  # do not replay what happened before opening
+        self.last_alert = max([self.last_alert or 0, *(a["id"] for a in found)])
+        for a in fresh:
+            self.ui.put(lambda a=a: self._show_alert(a))
+
+    def _show_alert(self, a: dict) -> None:
+        self._append("assistant", f"{a.get('title', '')}\n{a.get('body', '')}")
+        if a.get("kind") == "phone" or self.root.state() == "withdrawn":
+            # Visible at once, without taking the keyboard from what you are doing.
+            self.root.deiconify()
+            self.root.attributes("-topmost", True)
+        if self.speak_var.get():
+            self._speak_async(f"{a.get('title', '')}. {a.get('body', '')}")
 
     def _refresh_status(self, initial: bool) -> None:
         try:

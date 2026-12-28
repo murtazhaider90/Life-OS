@@ -190,7 +190,10 @@ def respond(db: Session, text: str, *, conversation: str = "default", now: datet
             db.commit()
     if u is None:
         if EXACT.search(text) and not selected:
-            return handle_assistant_message(db, text, now)
+            r = handle_assistant_message(db, text, now)
+            if r["action"] == "sleep_record":
+                refresh_plan(db, {"add_event"})
+            return r
         u = understand(db, text, now)
 
     if (u.empty or u.leftover or selected) and not u.quiz and llm.available(provider):

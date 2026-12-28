@@ -142,6 +142,7 @@ def ingest_text(p: TextIn, db: Session = Depends(get_db)):
         return {"reply": sleep.bed_signal(db, "bedtime")}
     if text.lower().strip(" .") in {"wake", "woke", "awake"}:
         said = sleep.bed_signal(db, "wake")
+        refresh_plan(db, {"add_event"})  # a short night changes what today can hold
         adapt.fire(db, "woke_up")
         return {"reply": f"{said} {adapt.compose(db, 'morning_brief')[1]}"}
     r = respond(db, text, conversation="siri")
@@ -160,6 +161,8 @@ def ingest_sleep(p: SleepIn, db: Session = Depends(get_db)):
         else:
             stretches.append([s.start, s.end])
     n = sum(sleep.record(db, a, b, "iphone_health") is not None for a, b in stretches)
+    if n:
+        refresh_plan(db, {"add_event"})
     return {"reply": f"{n} night{'s' if n != 1 else ''} saved.", "saved": n}
 
 
@@ -249,7 +252,7 @@ def source_row(s: Source) -> dict:
 @router.get("/sources")
 def list_sources(request: Request, db: Session = Depends(get_db)):
     p = prefs.load(db)
-    recent = db.scalar(select(ActivityEvent.occurred_at).where(ActivityEvent.source == "iphone").order_by(ActivityEvent.id.desc()))
+    recent = db.scalar(select(ActivityEvent.occurred_at).where(ActivityEvent.source == "iphone").order_by(ActivityEvent.occurred_at.desc()))
     return {"sources": [source_row(s) for s in db.scalars(select(Source).order_by(Source.id))], "phone_address": phone_host(), "phone_last_report": recent, "watch_activity": p.watch_activity,
             "is_windows": os.name == "nt", "local": is_local(request), "extension_id": EXTENSION_ID, "extension_folder": str(Path(__file__).resolve().parents[2] / "collectors" / "browser_extension")}
 
