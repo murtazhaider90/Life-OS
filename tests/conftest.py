@@ -1,5 +1,8 @@
 import os
-os.environ["LIFE_OS_DB_URL"] = "sqlite:///:memory:"
+import tempfile
+
+# A file, because the API serves requests from several threads.
+os.environ["LIFE_OS_DB_URL"] = "sqlite:///" + os.path.join(tempfile.mkdtemp(prefix="life-os-test-"), "test.db").replace("\\", "/")
 os.environ["LIFE_OS_BACKGROUND_JOBS"] = "false"
 os.environ.pop("LIFE_OS_API_TOKEN", None)
 os.environ.pop("LIFE_OS_AI_BASE_URL", None)
