@@ -29,7 +29,7 @@ def test_extension_may_only_post_activity(client):
 def test_remote_callers_need_the_token(monkeypatch):
     from app.config import get_settings
     with TestClient(app, client=("192.168.1.9", 5000)) as c:
-        assert c.get("/api/tasks").status_code == 503
+        assert c.get("/api/tasks").status_code == 401
         monkeypatch.setattr(get_settings(), "api_token", "long-token")
         assert c.get("/api/tasks").status_code == 401
         assert c.get("/api/tasks", headers={"Authorization": "Bearer é".encode()}).status_code == 401

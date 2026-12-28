@@ -152,6 +152,70 @@ def event_action(db: Session, title: str, w: When, now: datetime) -> tuple[dict 
     return args, note
 
 
+SPACE_WORDS = {"calendar": "plan", "schedule": "plan", "email": "inbox", "emails": "inbox", "mail": "inbox", "quiz": "practice", "quizzes": "practice", "documents": "library", "camera": "focus",
+               "insights": "patterns", "connections": "connect", "marks": "grades"}
+EVENT_WORDS = [(r"(?:finish|end|stop)\w*(?: a| my| each| every| the)? (?:study |focus |work )?session", "session_finished"), (r"wake(?: up)?", "woke_up"),
+               (r"new (?:material|lecture|document|file|slides)\w*|(?:material|lecture|slides) (?:arrive|appear|come)\w*", "document_added"), (r"new deadline\w*", "deadline_added")]
+
+
+def _customise(db: Session, u: Understanding, text: str, low: str, now: datetime) -> bool:
+    """Requests that change Life OS itself: trackers, reminders, automations and layout."""
+    from ..platform_models import Automation, Tracker
+    from ..services.adapt import SPACES
+
+    if re.match(r"(?:what'?s|anything|check|read|show)(?: me)?(?: is)?(?: new)?(?: in)? (?:my |the )?(?:inbox|e?mails?)\b", low):
+        u.reads.append(("read_inbox", {}))
+        return True
+    if m := re.match(r"(?:start )?(?:track|tracking|keep track of)\s+(?:my |how (?:much|many) )?(.+?)(?:\s+(?:in|as)\s+([a-z%/]{1,12}))?(?:\s+(?:every day|daily|each day))?$", low):
+        name = re.sub(r"\s+(?:i (?:do|have|drink|read|take))$", "", m[1])
+        yes = bool(re.search(r"\b(?:whether|if i|did i)\b", name))
+        name = re.sub(r"^(?:whether|if)\s+i\s+|^did i\s+", "", name)
+        total = bool(re.search(r"\b(?:water|steps|pages|coffee|reps|spending|money|problems|questions)\b", name))
+        u.actions.append(("create_tracker", {"name": name[:80], "unit": m[2], "kind": "yesno" if yes else "number", "combine": "sum" if total else "last"}))
+        return True
+    for t in db.scalars(select(Tracker).where(Tracker.active.is_(True))):
+        n = re.escape(t.name.casefold())
+        if m := re.fullmatch(rf"(?:log |add |record )?(?:my )?{n}\s*(?:is|was|:|=)?\s*(-?\d+(?:\.\d+)?)\s*[a-z%/]{{0,12}}|(?:log |add |record )?(-?\d+(?:\.\d+)?)\s*[a-z%/]{{0,12}}\s+(?:of )?{n}", low):
+            u.actions.append(("log_tracker", {"name": t.name, "value": float(m[1] or m[2])}))
+            return True
+        if t.kind == "yesno" and re.fullmatch(rf"(?:i )?(?:did |done |log )?(?:my )?{n}(?: done| today)?", low):
+            u.actions.append(("log_tracker", {"name": t.name, "value": 1}))
+            return True
+    if m := re.match(r"(hide|remove|show|unhide|bring back)\s+(?:the |my )?(.+?)(?:\s+(?:tab|page|section|workspace|from (?:the )?(?:menu|sidebar)))?$|(?:put|move)\s+(?:the |my )?(.+?)\s+(?:first|to the top|at the top)$", low):
+        names = [SPACE_WORDS.get(x, x) for x in re.split(r"\s*(?:,|and)\s*", m[2] or m[3])]
+        if all(x in SPACES for x in names):
+            u.actions.append(("change_layout", {"first" if m[3] else "hide" if m[1] in {"hide", "remove"} else "show": names}))
+            return True
+    if m := re.match(r"(?:stop|cancel|turn off)\s+(?:the |my )?(.+?)(?:\s+(?:reminder|automation)s?)?$", low):
+        rows = [a for a in db.scalars(select(Automation).where(Automation.enabled.is_(True)))]
+        hits = [a for a in rows if _tokens(m[1]) and _tokens(m[1]) <= _tokens(a.name)]
+        if len(hits) == 1:
+            u.actions.append(("stop_automation", {"automation_id": hits[0].id}))
+            return True
+    # "when I finish a session, remind me to stretch"
+    if m := re.match(r"(?:when(?:ever)?|every time|after|once)\s+(.+?),?\s+(?:please )?(remind me to|remind me|tell me to|tell me|add (?:a )?task(?: to)?:?)\s+(.+)$", text.strip(" ."), re.I):
+        event = next((e for p, e in EVENT_WORDS if re.search(p, m[1], re.I)), None)
+        if event:
+            u.actions.append(("create_automation", {"name": m[3][:160], "trigger": {"type": "event", "event": event}, "action": {"type": "add_task" if "task" in m[2].lower() else "notify", "text": m[3][:300]}}))
+            return True
+    if m := re.match(r"(?:please )?(?:(remind) me|(add) (?:a )?task)\b", low):
+        w = parse(re.sub(r"^(?:please )?(?:remind me|add (?:a )?task)\s*:?\s*", "", text, flags=re.I), now)
+        body = re.sub(r"^(?:to|that|about)\s+", "", w.rest, flags=re.I).strip(" .,")
+        if body and w.repeats:
+            at = f"{(w.start.hour if w.start else 9):02d}:{(w.start.minute if w.start else 0):02d}"
+            if not w.start:
+                u.notes.append("You gave no time, so I used 09:00.")
+            u.actions.append(("create_automation", {"name": body[:160], "trigger": {"type": "time", "at": at, "days": w.repeats}, "action": {"type": "notify" if m[1] else "add_task", "text": body[:300]}}))
+            return True
+        if body and m[1] and w.start and w.day:
+            when = w.window(now)[0]
+            if when > now:
+                u.actions.append(("create_automation", {"name": body[:160], "trigger": {"type": "once", "when": when.isoformat()}, "action": {"type": "notify", "text": body[:300]}}))
+                u.notes += w.notes
+                return True
+    return False
+
+
 def _on_plan(db: Session, tasks: list[Task], now: datetime) -> list[Task]:
     """Of several matching tasks, those with work planned today."""
     s = active_schedule(db)
@@ -223,6 +287,8 @@ def understand(db: Session, text: str, now: datetime) -> Understanding:
         u.actions.append(("remember", {"subject": m[1], "relation": "is" if rel == "are" else rel.replace(" ", "_"), "value": m[3].strip(" ."), "entity_type": "person" if m[1][0].isupper() else "observation"}))
         return u
 
+    if _customise(db, u, text.strip(), low, now):
+        return u
     wants_plan, modules_seen = False, []
     for c in clauses(text):
         if GREETING.match(c):

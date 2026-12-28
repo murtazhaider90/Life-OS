@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -22,7 +23,8 @@ from ..models import CalendarEvent, CourseChunk, CourseDocument, StudyAttempt, S
 from ..os_models import AcademicModule, ActionProposal, AuditLog, IndexedFile, Job, MemoryItem, Nudge, Project, ProjectItem, Question, ScheduleBlock, TaskDependency, WatchedFolder
 from ..schemas import _must_be_timezone_aware
 from ..security import require_local_or_token
-from ..services import backup, coursework, embeddings, grades, insights, memory, nudges, prefs, quiz, scheduler
+from ..platform_models import Tracker
+from ..services import adapt, backup, coursework, embeddings, grades, insights, memory, nudges, prefs, quiz, scheduler
 from ..services.ai import ai_provider_status
 from ..services.calendar import export_ics, import_ics, occurrences, validate_rrule
 from ..services.compute import compute
@@ -80,10 +82,19 @@ def home(db: Session = Depends(get_db)):
         "nudges": [nudges.serialize(n) for n in nudges.refresh(db)[:3]],
         "session": {"id": running.id, "task_id": running.task_id, "title": (db.get(Task, running.task_id).title if running.task_id else running.topic or "Focus session"),
                     "started_at": running.actual_start, "planned_minutes": running.planned_minutes} if running else None,
+        "sleep": sleep_today(db), "trackers": [adapt.tracker_view(db, t, 14) for t in db.scalars(select(Tracker).where(Tracker.active.is_(True)))],
         "learning": {k: sum(s["state"] == k for s in states) for k in ("misunderstood", "weak", "retrieval_due", "demonstrated")} | {"topics": len(states)},
         "projects": [project_row(db, p) for p in projects],
         "setup": {"tasks": db.scalar(select(func.count(Task.id))), "events": db.scalar(select(func.count(CalendarEvent.id))), "documents": db.scalar(select(func.count(CourseDocument.id)))},
     }
+
+
+def sleep_today(db: Session) -> dict | None:
+    from ..services.sleep import nights, today_effect
+
+    last = next((n for n in nights(db, 2) if n["day"] == local_now().date()), None)
+    effect = today_effect(db, prefs.load(db))
+    return {"minutes": last["minutes"], "effect": effect["text"] if effect else None} if last else None
 
 
 # --- assistant --------------------------------------------------------------
@@ -136,6 +147,7 @@ def undo_one(aid: int, db: Session = Depends(get_db)):
 
 @router.get("/nudges/next")
 def next_nudge(db: Session = Depends(get_db)):
+    nudges.CLOCK["seen"] = time.monotonic()
     nudges.refresh(db)
     n = nudges.deliverable(db)
     return nudges.serialize(n) if n else None

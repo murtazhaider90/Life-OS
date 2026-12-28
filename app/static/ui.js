@@ -20,6 +20,8 @@ export async function api(path, { method = 'GET', body, form } = {}) {
   try {
     res = await fetch('/api' + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: form || (body ? JSON.stringify(body) : undefined) });
   } catch (_) { throw new Error('Life OS is not running. Start it, then try again.'); }
+  if (res.headers.get('X-Offline')) document.dispatchEvent(new Event('offline-copy'));
+  if (res.status === 401) document.dispatchEvent(new Event('pair'));
   const data = (res.headers.get('content-type') || '').includes('json') ? await res.json() : null;
   if (!res.ok) {
     const d = data?.detail;

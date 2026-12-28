@@ -11,12 +11,17 @@ from sqlalchemy.orm import Session
 from ..academic_models import Assessment, LearningObjective
 from ..models import CourseDocument, StudyAttempt, StudySession, Task
 from ..os_models import ActionProposal, Nudge, Schedule, ScheduleBlock
+from ..platform_models import MailItem
 from ..timeutil import local_now, to_local, utcnow
 from .academic import assessment_conflicts
 from .calendar import occurrences
 from .learning import topic_states
 from .prefs import load
+from .sleep import guess_last_night
 from .scheduler import active_schedule, worked_minutes
+
+
+CLOCK = {"seen": -1e9}  # when the desktop panel last asked
 
 
 def _candidates(db: Session, now: datetime) -> list[dict]:
@@ -77,6 +82,12 @@ def _candidates(db: Session, now: datetime) -> list[dict]:
         s = due[0]
         why = "you keep making the same error" if s["state"] == "misunderstood" else "spaced review is due"
         add(f"review:{now:%G-%V}:{s['module']}:{s['topic']}", "review_due", f"{s['topic']}: {why}. Five questions would settle it.", s["reasons"], 1, f"quiz me on {s['topic']}")
+    guess = guess_last_night(db, now)
+    if guess:
+        add(f"sleep:{now:%Y-%m-%d}", "sleep_check", f"It looks like you slept from about {guess['start']:%H:%M} to {guess['end']:%H:%M}. Is that right?", ["the gap between using your devices"], 1, guess["say"])
+    mail = db.scalars(select(MailItem).where(MailItem.status == "new", MailItem.category.in_(["action", "meeting"]), MailItem.suspicious.is_(False), MailItem.received_at > now - timedelta(days=2))).all()
+    for m in [m for m in mail if m.suggestion_json and '"deadline"' in m.suggestion_json][:1]:
+        add(f"mail:{m.id}", "mail_deadline", f"“{m.subject}” from {m.sender.split('<')[0].strip()} seems to have a deadline. It's waiting in Inbox.", [m.excerpt or ""], 2)
     fresh = db.scalars(select(CourseDocument).where(CourseDocument.ingested_at > now - timedelta(hours=24), CourseDocument.module.is_(None))).all()
     if fresh:
         add(f"unfiled:{now:%Y-%m-%d}", "unfiled_documents", "One new document has no module, so I left it unassigned." if len(fresh) == 1 else f"{len(fresh)} new documents have no module, so I left them unassigned.", [d.title for d in fresh[:4]], 1)

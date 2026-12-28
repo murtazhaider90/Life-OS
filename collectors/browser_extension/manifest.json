@@ -1,9 +1,27 @@
 {
   "manifest_version": 3,
-  "name": "Life OS Domain Sampler",
-  "version": "0.1.0",
-  "description": "Sends only the active tab hostname to your local Life OS. No paths, queries, titles, or page contents.",
-  "permissions": ["tabs", "alarms"],
-  "host_permissions": ["http://127.0.0.1:8000/*"],
-  "background": {"service_worker": "service_worker.js"}
+  "name": "Life OS Companion",
+  "version": "2.0.0",
+  "description": "Keeps Life OS up to date from your own Moodle, and optionally reports which site is in front.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0n4WbQOFu/av4gYuDnRHuuVDEBQ46t2PITX9NNH1MKyA9oAmkUp1uE406RnQkl14a5su+iZEwYqK7lQPbsZh2GYnBBrzQyO0FLIIWV4GbyE98mXrAu13oa9rSNucdAGOwFqBMhI6jqhqBdqDY4C3mMvEhUKEYqAMgZuSSWi4nHPyB15qDLL/Psy2rxH+cRt/dqFNX9CTU0qCdyYrCzn09IxlnFQAiPehj2y9CXuqK81czIzD7FGY+vtlPCmZOQOaMXdKuSKhCWUgDxpp7MprV2fU8p0jB/BQ8o7961bfH52LU6hmn622TS0gm+R9lGwaS7TwIDn1yod3eBPMS7DHDQIDAQAB",
+  "permissions": [
+    "tabs",
+    "alarms",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8000/*",
+    "https://moodle.nottingham.ac.uk/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "service_worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Life OS",
+    "default_popup": "popup.html"
+  }
 }

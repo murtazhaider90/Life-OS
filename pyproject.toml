@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "personal-ai-life-os"
-version = "1.0.0b1"
+version = "2.0.0b1"
 description = "Local-first, evidence-based personal planning and academic operating system"
 requires-python = ">=3.11"
 dependencies = [
@@ -30,6 +30,10 @@ dependencies = [
   "openpyxl>=3.1,<4",
   "pypdfium2>=4.30,<6",
   "pillow>=11,<13",
+  "pywebpush>=2,<3",
+  "cryptography>=43",
+  "keyring>=25,<27",
+  "segno>=1.6,<2",
 ]
 
 [project.optional-dependencies]
@@ -43,8 +47,8 @@ dev = [
 app = ["static/**/*", "templates/*"]
 
 [tool.setuptools.packages.find]
-include = ["app*", "desktop*"]
-exclude = ["collectors*", "tests*"]
+include = ["app*", "desktop*", "collectors*"]
+exclude = ["tests*"]
 namespaces = true
 
 [tool.pytest.ini_options]

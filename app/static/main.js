@@ -1,19 +1,32 @@
-import { h, api, toast, attempt, maths, TZ } from './ui.js';
+import { h, api, toast, attempt, maths, modal, TZ } from './ui.js';
 import * as home from './views/home.js';
 import * as plan from './views/plan.js';
 import * as study from './views/study.js';
 import * as projects from './views/projects.js';
 import * as you from './views/you.js';
+import * as live from './views/live.js';
+import { focus } from './views/focus.js';
 
-const views = [['', 'Today', home.today], ['plan', 'Plan', plan.week], ['tasks', 'Tasks', plan.tasks], ['library', 'Library', study.library], ['ask', 'Ask', study.ask],
-  ['practice', 'Practice', study.practice], ['grades', 'Grades', study.gradesView], ['projects', 'Projects', projects.list], ['patterns', 'Patterns', you.patterns], ['memory', 'Memory', you.memory], ['settings', 'Settings', you.settings]];
+const views = [['', 'Today', home.today, 'today'], ['plan', 'Plan', plan.week], ['tasks', 'Tasks', plan.tasks], ['focus', 'Focus', focus], ['inbox', 'Inbox', live.inbox], ['library', 'Library', study.library], ['ask', 'Ask', study.ask],
+  ['practice', 'Practice', study.practice], ['grades', 'Grades', study.gradesView], ['projects', 'Projects', projects.list], ['sleep', 'Sleep', live.sleep], ['patterns', 'Patterns', you.patterns], ['memory', 'Memory', you.memory],
+  ['connect', 'Connect', live.connect], ['adapt', 'Adapt', live.adapt], ['settings', 'Settings', you.settings]].map(v => [v[0], v[1], v[2], v[3] || v[0]]);
+let shell_ = { order: views.map(v => v[3]), hidden: [], inbox: 0 };
+const byId = id => views.find(v => v[3] === id);
+export async function loadShell() { try { shell_ = await api('/shell'); } catch (_) { /* keep the last layout */ } drawNav(); }
+function drawNav() {
+  const now = location.hash.replace(/^#\/?/, '').split('/')[0], here = views.find(v => v[0] === now) || views[0], shown = shell_.order.map(byId).filter(v => v && !shell_.hidden.includes(v[3]));
+  const link = v => h('a', { href: '#/' + v[0], 'aria-current': v === here ? 'page' : null }, v[1], v[3] === 'inbox' && shell_.inbox ? h('span.badge', {}, shell_.inbox) : null);
+  document.querySelector('#nav').replaceChildren(...shown.map(link));
+  const four = shown.slice(0, 4), more = h('button', { 'aria-current': four.includes(here) ? null : 'page', onclick: () => { const m = modal('Go to', h('div.grid-links', {}, shown.map(link))); m.querySelectorAll('a').forEach(x => { x.onclick = () => m.close(); }); } }, 'More');
+  document.querySelector('#tabs').replaceChildren(...four.map(link), h('button', { onclick: () => showAssistant(true) }, 'Assistant'), more);
+}
 const main = document.querySelector('#main');
 let turn = 0;
 
 export async function render() {
   const [name, ...rest] = location.hash.replace(/^#\/?/, '').split('/');
   const view = views.find(v => v[0] === name) || views[0];
-  document.querySelector('#nav').replaceChildren(...views.map(([p, t]) => h('a', { href: '#/' + p, 'aria-current': p === view[0] ? 'page' : null }, t)));
+  drawNav();
   document.title = `${view[1]} · Life OS`;
   const mine = ++turn;
   if (!main.childElementCount) main.replaceChildren(h('p.muted', {}, 'Loading…'));
@@ -24,7 +37,7 @@ export async function render() {
     if (mine === turn) main.replaceChildren(h('div.empty', {}, h('p', {}, e.message), h('button', { onclick: render }, 'Try again')));
   }
 }
-window.addEventListener('hashchange', () => { main.scrollTop = 0; main.replaceChildren(); render().then(() => main.focus({ preventScroll: true })); });
+window.addEventListener('hashchange', () => { const v = views.find(x => x[0] === location.hash.replace(/^#\/?/, '').split('/')[0]); if (v) api('/usage/' + v[3], { method: 'POST' }).catch(() => {}); main.scrollTop = 0; main.replaceChildren(); render().then(() => main.focus({ preventScroll: true })); });
 document.addEventListener('changed', render);
 export const changed = () => document.dispatchEvent(new Event('changed'));
 
@@ -75,7 +88,7 @@ export async function say(text) {
     if (r.action === 'quiz' && r.data?.questions?.length) location.hash = '#/practice/' + encodeURIComponent(r.data.topic);
     if (r.can_undo) undoButton();
     speak(r.reply);
-    if (!['answer', 'question', 'no_action', 'academic_answer', 'proposal', 'help'].includes(r.action)) changed();
+    loadShell(); if (!['answer', 'question', 'no_action', 'academic_answer', 'proposal', 'help'].includes(r.action)) changed();
   } catch (e) { wait.remove(); post(h('div.msg.bad', {}, e.message)); }
 }
 document.querySelector('#say').onsubmit = e => { e.preventDefault(); const t = box.value.trim(); if (t) { box.value = ''; say(t); } };
@@ -128,4 +141,24 @@ pin.oninput = lookup;
 pin.onkeydown = e => { if (e.key === 'ArrowDown') { at = Math.min(at + 1, items.length - 1); draw(); e.preventDefault(); } if (e.key === 'ArrowUp') { at = Math.max(at - 1, 0); draw(); e.preventDefault(); } if (e.key === 'Enter') { e.preventDefault(); run(at); } };
 document.querySelector('#open-palette').onclick = openPalette;
 addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); pal.open ? pal.close() : openPalette(); } if ((e.ctrlKey || e.metaKey) && e.key === '/') { e.preventDefault(); showAssistant(true); } });
-render();
+
+// --- phone app, pairing, alerts -----------------------------------------------
+document.addEventListener('offline-copy', () => { document.body.classList.add('offline'); });
+let pairing = false;
+document.addEventListener('pair', () => {
+  if (pairing) return; pairing = true; showAssistant(false); document.body.classList.add('unpaired');
+  const box = h('input', { inputmode: 'numeric', autocomplete: 'one-time-code', 'aria-label': 'Code', maxlength: 9, required: true }), err = h('p.bad');
+  setTimeout(() => main.replaceChildren(h('form.now', { onsubmit: async e => { e.preventDefault(); try { await api('/pair', { method: 'POST', body: { code: box.value, name: /iPhone/.test(navigator.userAgent) ? 'iPhone' : 'Device' } }); location.reload(); } catch (x) { err.textContent = x.message; } } },
+    h('h1', {}, 'Pair this device'), h('p', {}, 'On your laptop open Life OS, then Connect, then Pair a phone, and type the code here.'), box, err, h('div', {}, h('button.primary', {}, 'Pair')))), 60);
+});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+let lastAlert = 0;
+async function alerts() {
+  if (pairing) return;
+  const found = await api('/alerts?after=' + lastAlert).catch(() => []);
+  for (const a of found) { if (lastAlert) { toast(`${a.title}: ${a.body}`); post(h('div.msg', {}, h('strong', {}, a.title), '\n', a.body)); speak(`${a.title}. ${a.body}`); } }
+  if (found.length) lastAlert = found.at(-1).id; else lastAlert ||= 1;
+}
+setInterval(() => { if (!document.hidden) alerts(); }, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && matchMedia('(display-mode: standalone)').matches) render(); });
+await loadShell(); alerts(); render();

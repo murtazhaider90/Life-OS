@@ -11,20 +11,21 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..academic_models import Assessment
 from ..context_models import TrainingRecord
 from ..models import CalendarEvent, StudySession, Task, UserStateInput
-from ..os_models import AcademicModule, AuditLog, MemoryItem, Project
-from ..services import memory, scheduler
+from ..os_models import AcademicModule, AppSetting, AuditLog, MemoryItem, Project
+from ..platform_models import Automation, MailItem, Tracker, TrackerEntry
+from ..services import adapt, memory, prefs, scheduler
 from ..services.calendar import occurrences, validate_rrule
 from ..services.compute import compute
 from ..services.learning import topic_states
 from ..timeutil import local_now, to_local, utcnow
 
-MODELS = {c.__tablename__: c for c in (Task, CalendarEvent, Assessment, Project, MemoryItem, StudySession, TrainingRecord, UserStateInput, AcademicModule)}
+MODELS = {c.__tablename__: c for c in (AppSetting, Automation, Tracker, TrackerEntry, Task, CalendarEvent, Assessment, Project, MemoryItem, StudySession, TrainingRecord, UserStateInput, AcademicModule)}
 
 
 class Args(BaseModel):
@@ -120,6 +121,39 @@ class Session_(Args):
 class Range(Args):
     start: date
     end: date
+
+
+class NewTracker(Args):
+    name: str = Field(min_length=2, max_length=80)
+    unit: str | None = Field(default=None, max_length=30)
+    kind: str = Field(default="number", pattern="^(number|yesno)$")
+    combine: str = Field(default="last", pattern="^(last|sum)$")
+
+
+class LogTracker(Args):
+    name: str = Field(min_length=2, max_length=80)
+    value: float = Field(ge=-1e9, le=1e9)
+
+
+class ChangeLayout(Args):
+    hide: list[str] = []
+    show: list[str] = []
+    first: list[str] = []
+
+
+class NewAutomation(Args):
+    name: str = Field(min_length=2, max_length=160)
+    trigger: adapt.Trigger
+    action: adapt.Action
+
+
+class AutomationRef(Args):
+    automation_id: int
+
+
+class Tune(Args):
+    field: str
+    value: int | str
 
 
 class Query(Args):
@@ -455,6 +489,88 @@ def _compute(db, a):
     if not r.get("ok"):
         raise ValueError(r["error"])
     return Outcome(r.get("text", ""), r)
+
+
+def _setting(db, key: str, value_json: str) -> dict:
+    """Change one settings row in a way undo understands."""
+    row = db.get(AppSetting, key)
+    if row is None:
+        db.add(AppSetting(key=key, value_json=value_json))
+        db.flush()
+        return {"created": [("app_settings", key)]}
+    old, row.value_json = row.value_json, value_json
+    return {"before": [("app_settings", key, {"value_json": old})]}
+
+
+@tool("create_tracker", NewTracker, "low", lambda db, a: f"Start tracking {a.name}" + (f" in {a.unit}" if a.unit else ""), "Create a custom tracker the user asked for. combine: last value of the day, or sum.")
+def _new_tracker(db, a):
+    row = db.scalar(select(Tracker).where(func.lower(Tracker.name) == a.name.lower()))
+    if row:
+        if row.active:
+            return Outcome(f"You already track {row.name}.", {"tracker_id": row.id})
+        return Outcome(f"Tracking {row.name} again.", {"tracker_id": row.id}, before=[_change(row, active=True)])
+    row = Tracker(name=a.name[:1].upper() + a.name[1:], unit=a.unit, kind=a.kind, combine=a.combine)
+    db.add(row)
+    db.flush()
+    return Outcome(f"Tracking {row.name}. It's on Today; you can also say “{a.name.lower()} {'done' if a.kind == 'yesno' else '5'}”.", {"tracker_id": row.id}, [("trackers", row.id)])
+
+
+@tool("log_tracker", LogTracker, "low", lambda db, a: f"Log {a.name}: {a.value:g}", "Record a value for an existing tracker.")
+def _log_tracker(db, a):
+    t = db.scalar(select(Tracker).where(func.lower(Tracker.name) == a.name.lower(), Tracker.active.is_(True)))
+    if t is None:
+        raise ValueError(f"you are not tracking {a.name}")
+    e = TrackerEntry(tracker_id=t.id, at=utcnow(), value=a.value)
+    db.add(e)
+    db.flush()
+    return Outcome(f"{t.name}: {'done' if t.kind == 'yesno' and a.value else f'{a.value:g}'}{' ' + t.unit if t.unit else ''}.", created=[("tracker_entries", e.id)])
+
+
+def _layout_text(db, a):
+    return "; ".join(filter(None, [a.first and f"Put {', '.join(a.first)} first", a.hide and f"Hide {', '.join(a.hide)}", a.show and f"Show {', '.join(a.show)}"])) or "Change the layout"
+
+
+@tool("change_layout", ChangeLayout, "low", _layout_text, f"Hide, show or move workspaces: {', '.join(adapt.SPACES)}.")
+def _layout(db, a):
+    bad = [x for x in [*a.hide, *a.show, *a.first] if x not in adapt.SPACES]
+    if bad:
+        raise ValueError(f"there is no workspace called {bad[0]}")
+    if set(a.hide) & adapt.FIXED:
+        raise ValueError("Today and Settings always stay visible")
+    now = adapt.layout(db)
+    new = adapt.Layout(order=[*a.first, *now.order], hidden=[*(x for x in now.hidden if x not in a.show and x not in a.first), *a.hide])
+    return Outcome(_layout_text(db, a) + ". Done.", new.model_dump(), **_setting(db, "layout", new.model_dump_json()))
+
+
+@tool("create_automation", NewAutomation, "low", lambda db, a: "I will " + adapt.describe(a.trigger.model_dump(), a.action.model_dump()),
+      f"Do something at a time, once, or on an event ({', '.join(adapt.EVENTS)}).")
+def _automation(db, a):
+    row = Automation(name=a.name, trigger_json=a.trigger.model_dump_json(), action_json=a.action.model_dump_json())
+    db.add(row)
+    db.flush()
+    return Outcome("OK, I will " + adapt.describe(a.trigger.model_dump(), a.action.model_dump()) + ".", {"automation_id": row.id}, [("automations", row.id)])
+
+
+@tool("stop_automation", AutomationRef, "low", lambda db, a: f"Stop “{_title(db, 'automations', a.automation_id)}”", "Turn an automation off.")
+def _stop(db, a):
+    row = db.get(Automation, a.automation_id)
+    if row is None:
+        raise ValueError("that automation does not exist")
+    return Outcome(f"Stopped “{row.name}”.", before=[_change(row, enabled=False)])
+
+
+@tool("tune_setting", Tune, "confirm", lambda db, a: f"Set {a.field.replace('_', ' ')} to {a.value}", f"Change a planning setting: {', '.join(sorted(adapt.TUNABLE))}.")
+def _tune(db, a):
+    if a.field not in adapt.TUNABLE:
+        raise ValueError("that setting can only be changed in Settings")
+    new = prefs.Preferences.model_validate({**prefs.load(db).model_dump(), a.field: a.value})
+    return Outcome(f"Set {a.field.replace('_', ' ')} to {a.value}.", **_setting(db, "preferences", json.dumps(new.model_dump())))
+
+
+@tool("read_inbox", NoArgs, "read", lambda db, a: "Look at the inbox", "Emails that need something.")
+def _inbox(db, a):
+    rows = db.scalars(select(MailItem).where(MailItem.status == "new").order_by(MailItem.received_at.desc()).limit(8)).all()
+    return Outcome("\n".join(f"- {m.subject} ({m.sender.split('<')[0].strip()})" + (": looks suspicious" if m.suspicious else f": {m.excerpt}" if m.excerpt else "") for m in rows) or "Nothing in your mail needs anything from you.", len(rows))
 
 
 def validate(name: str, args: dict) -> tuple[Tool, Args]:
