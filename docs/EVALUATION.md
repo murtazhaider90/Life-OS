@@ -4,7 +4,7 @@ Measured on 28 December 2026 in a 2-core Linux container with no GPU. Your lapto
 
 ## Tests
 
-`python -m pytest -q`: 140 tests, including the 57 from 0.7.0 unchanged except that the shared test database is now a file. CI runs them on Linux (Python 3.11, 3.14) and Windows.
+`python -m pytest -q`: 180 tests, including the 57 from 0.7.0 unchanged except that the shared test database is now a file. CI runs them on Linux (Python 3.11, 3.14) and Windows.
 
 | Scenario | Covered by |
 |---|---|
@@ -40,4 +40,4 @@ With 20,060 passages (`--scale`) (mostly unrelated filler), search took 2 ms at 
 
 ## Not measured
 
-Answer quality with any real language model, OCR accuracy, whether the learning states predict exam results, and whether any of this improves how you work. Those need your real material and time.
+Answer quality with any real language model, OCR accuracy, camera accuracy with a real phone, whether the learning states predict exam results, and whether any of this improves how you work. Those need your real material and time.

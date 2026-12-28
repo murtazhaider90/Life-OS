@@ -23,3 +23,11 @@
 **11. Host and Origin checks.** Listening on localhost does not stop other websites from sending requests to it.
 
 **12. University rules are inputs.** Classification boundaries, year weightings and resit rules differ by programme. Nothing is shown until they are entered.
+
+**13. Browser companion for Moodle, not a scraper with a password.** University sign-in uses single sign-on. Reusing the session in the user's own browser needs no password and cannot see more than the user can.
+
+**14. Home Screen web app, not a native iPhone app.** Native needs a Mac, a paid developer account, and Apple's approval for screen-time access. Shortcuts automations give the useful part.
+
+**15. YOLOX-tiny for the camera.** The first model tried found almost none of 24 test images with a phone; YOLOX-tiny found 18 in single frames, with no false alarms on 3 controls. The images were composites, so real accuracy is unknown. Three hits in five looks are required before anything is recorded.
+
+**16. Self-change is data, not code.** Letting a program rewrite itself unreviewed is how it stops working on a deadline day. Layout, trackers, automations and four planning settings can change; each change is logged and reversible.

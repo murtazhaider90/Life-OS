@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2.0.0b1
+
+- iPhone app with pairing, notifications, an offline day, and Siri and Shortcuts input.
+- Focus monitor: phone-app reports, on-device camera check, reminders and session analysis.
+- Moodle files and deadlines, live calendars and email triage, all read-only and automatic.
+- Sleep analysis that lightens the day after a short night.
+- Custom trackers, reminders, automations and layout in plain words; evidence-based self-tuning with undo.
+
 ## 1.0.0b1
 
 Fixed

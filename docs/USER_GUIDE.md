@@ -18,6 +18,21 @@ One clear addition happens immediately and can be undone. Anything that involves
 
 **Attach text** sends text you selected or copied along with one message. Nothing on your screen is read otherwise. Explaining attached text needs a language model.
 
+## Changing it
+
+It changes when you ask, in the same box:
+
+- *track my water in glasses*, then *water 2*
+- *remind me every Sunday at 7pm to plan meals* · *remind me to call mum at 6pm*
+- *when I finish a session, remind me to stretch*
+- *hide grades* · *put practice first* · *undo*
+
+It also changes itself when your own data is clear: the time of day it prefers, block length, and how much it plans per day. It makes at most one such change a week, tells you why, and never repeats one you undo. **Adapt** lists every change and lets you switch to "ask me first" or "never". It cannot rewrite its own code or switch on a camera, collector or account.
+
+## Focus
+
+Start a session from Today or **Focus**. If you open a reported app or the camera sees your phone, you get one reminder, then at least three minutes of quiet. Afterwards you see uninterrupted time, pickups, and your longest stretch. After six sessions it can tell you when your phone usually comes out.
+
 ## Planning
 
 The plan covers two weeks. It never overlaps commitments, never uses hours outside your day or your protected time, and says so when work will not fit. Click a block to see why it is there, mark it done or missed, keep it fixed, or move it. **Compare intensities** shows a lighter and a heavier version of the same work.

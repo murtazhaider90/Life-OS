@@ -3,10 +3,12 @@
 Read this first when continuing.
 
 - Branch `develop/life-os-1.0`, from `feature/full-academic-brain`. Nothing has been merged to `main`. Pull requests 4, 5 and 6 predate this branch; their code is contained in it.
-- Version 1.0.0b1, schema 4.
+- Version 2.0.0b1, schema 5.
 - What is done and what is not: [STATUS.md](STATUS.md). Why: [adr/DECISIONS.md](adr/DECISIONS.md).
 
 ## Next, in order of value
+
+0. Try the real Moodle, a real iPhone X and a real webcam, in that order. Page parsing is in `collectors/browser_extension/moodle.js`, tested by its two exported parsers.
 
 1. Use it for two weeks with real material and record what the assistant misreads. Add each as a case in `tests/test_acceptance.py`.
 2. Try a real model and embeddings; extend `benchmarks/retrieval.py` with real questions.
