@@ -21,6 +21,8 @@ _SOURCE_PRIORITY = {
     "tutorial": 75,
     "worked_examples": 75,
     "lab": 70,
+    "past_paper": 70,
+    "transcript": 70,
     "revision": 65,
     "notes": 55,
     "other": 50,
@@ -32,6 +34,9 @@ _INJECTION_PATTERNS = [
     re.compile(r"you\s+are\s+(?:chatgpt|an?\s+assistant)", re.I),
     re.compile(r"follow\s+these\s+instructions", re.I),
     re.compile(r"developer\s+message", re.I),
+    re.compile(r"(?:disregard|forget|override)\s+(?:all\s+|any\s+|your\s+|the\s+)*(?:previous|prior|above|earlier|system)?\s*(?:instructions?|rules|prompts?)", re.I),
+    re.compile(r"(?:assistant|ai|life\s*os)[,:]?\s+(?:please\s+)?(?:delete|send|email|run|execute|reveal|upload|create|mark)\b", re.I),
+    re.compile(r"<\s*/?\s*(?:system|assistant|tool_call|tool)\b", re.I),
 ]
 
 
@@ -71,7 +76,7 @@ def index_chunk(db: Session, chunk: CourseChunk, doc: CourseDocument) -> None:
             "id": str(chunk.id),
             "module": doc.module or "",
             "topic": doc.topic or "",
-            "title": doc.title,
+            "title": f"{doc.title} {chunk.section or ''}",
             "content": chunk.content,
         },
     )
@@ -85,53 +90,99 @@ def remove_document_from_index(db: Session, document_id: int) -> None:
         db.execute(text("DELETE FROM course_chunks_fts WHERE chunk_id=:id"), {"id": str(chunk_id)})
 
 
-def search_course(
-    db: Session,
-    query: str,
-    module: str | None = None,
-    topic: str | None = None,
-    limit: int = 5,
-) -> list[dict]:
-    match = _fts_query(query)
-    candidate_limit = min(max(limit * 12, 60), 400)
-    rows = db.execute(
-        text(
-            "SELECT chunk_id, bm25(course_chunks_fts) AS score "
-            "FROM course_chunks_fts "
-            "WHERE course_chunks_fts MATCH :q "
-            "ORDER BY score LIMIT :limit"
-        ),
-        {"q": match, "limit": candidate_limit},
-    ).all()
+# Common engineering shorthand and paraphrases. Deliberately small and readable:
+# it closes vocabulary gaps when no embedding model is configured.
+_SYNONYMS = [
+    ("cfd", "computational fluid dynamics"), ("fea", "finite element analysis", "fem"), ("aoa", "angle of attack", "incidence"),
+    ("bl", "boundary layer"), ("sfd", "shear force diagram"), ("bmd", "bending moment diagram"),
+    ("stall", "separation"), ("detach", "separation", "separate"), ("neutral axis", "centroid"),
+    ("second moment of area", "moment of inertia"), ("youngs modulus", "elastic modulus", "stiffness"),
+    ("speed", "velocity"), ("drag", "resistance"), ("lift", "aerodynamic force"), ("deflection", "displacement", "deflect"),
+    ("buckle", "buckling", "euler load"), ("fatigue", "cyclic loading"), ("yield", "plastic deformation"),
+    ("turbulent", "turbulence"), ("shock", "shock wave", "supersonic"), ("natural frequency", "resonance", "eigenfrequency"),
+    ("damping", "decay"), ("transfer function", "laplace"), ("steady state error", "final value theorem"),
+    ("stable", "stability", "poles"), ("timestep", "time step", "courant number", "cfl"), ("diverge", "unstable", "blow up"),
+    ("heat transfer", "conduction", "convection"), ("entropy", "irreversibility"), ("marks", "weighting", "worth", "credit"),
+    ("deadline", "due", "submission date", "hand in"), ("mesh", "grid"), ("wind tunnel", "test section"),
+    ("sag", "deflection"), ("bend", "bending", "flexure"), ("twist", "torsion"), ("thrust", "propulsive force"),
+]
 
+
+def expand_query(query: str) -> list[str]:
+    low = " " + re.sub(r"[^a-z0-9 ]+", " ", query.casefold()) + " "
+    words = low.split()
+    out: list[str] = []
+    for group in _SYNONYMS:
+        hit = [t for t in group if f" {t} " in low or (" " not in t and any(w.startswith(t) and len(w) - len(t) <= 3 for w in words))]
+        if hit:
+            out += [t for t in group if t not in hit]
+    return list(dict.fromkeys(out))
+
+
+def _ranked_ids(db: Session, match: str, limit: int) -> list[int]:
+    # Title and topic hits count for more than body hits.
+    rows = db.execute(text(
+        "SELECT chunk_id FROM course_chunks_fts WHERE course_chunks_fts MATCH :q "
+        "ORDER BY bm25(course_chunks_fts, 0, 1.0, 3.0, 2.0, 1.0) LIMIT :limit"), {"q": match, "limit": limit}).all()
+    return [int(r[0]) for r in rows]
+
+
+def fuse(rankings: list[tuple[float, list[int]]], k: int = 20) -> dict[int, float]:
+    """Weighted reciprocal rank fusion: combines rankings whose scores are not comparable."""
+    scores: dict[int, float] = {}
+    for weight, ids in rankings:
+        for rank, cid in enumerate(ids):
+            scores[cid] = scores.get(cid, 0) + weight / (k + rank + 1)
+    return scores
+
+
+def search_course(
+    db: Session, query: str, module: str | None = None, topic: str | None = None, limit: int = 5,
+    include_superseded: bool = False, expand: bool = True,
+) -> list[dict]:
+    pool = min(max(limit * 12, 60), 400)
+    tokens = _query_tokens(query)
+    rankings = [(1.0, _ranked_ids(db, _fts_query(query), pool))]
+    if len(tokens) > 1:
+        phrases = [f'"{a} {b}"' for a, b in zip(tokens, tokens[1:])]
+        rankings.append((0.6, _ranked_ids(db, " OR ".join(p for p in phrases if p.count(chr(34)) == 2), pool)))
+    if expand and (extra := expand_query(query)):
+        rankings.append((0.7, _ranked_ids(db, " OR ".join(f'"{t}"' for t in extra), pool)))
+    from .embeddings import dense_ranking
+    if (dense := dense_ranking(db, query, pool)):
+        rankings.append((1.2, dense))
+    scores = fuse(rankings)
+    if not scores:
+        return []
+    rows = db.execute(select(CourseChunk, CourseDocument).join(CourseDocument, CourseDocument.id == CourseChunk.document_id)
+                      .where(CourseChunk.id.in_(list(scores)[:900]))).all()
     results: list[dict] = []
-    for chunk_id, score in rows:
-        chunk = db.get(CourseChunk, int(chunk_id))
-        if not chunk:
-            continue
-        doc = db.get(CourseDocument, chunk.document_id)
-        if not doc:
+    for chunk, doc in rows:
+        if doc.superseded_by and not include_superseded:
             continue
         if module and (doc.module or "").casefold() != module.casefold():
             continue
-        if topic and topic.casefold() not in ((doc.topic or "") + " " + chunk.content).casefold():
+        if topic and topic.casefold() not in ((doc.topic or "") + " " + (chunk.section or "") + " " + chunk.content).casefold():
             continue
+        authority = source_priority(doc.document_type)
         results.append({
-            "chunk_id": chunk.id,
-            "document_id": doc.id,
-            "title": doc.title,
-            "module": doc.module,
-            "topic": doc.topic,
-            "week": doc.week,
-            "document_type": doc.document_type,
-            "academic_year": doc.academic_year,
-            "page": chunk.page,
-            "content": chunk.content,
-            "retrieval_score": float(score),
-            "source_priority": source_priority(doc.document_type),
-            "source": doc.source,
+            "chunk_id": chunk.id, "document_id": doc.id, "title": doc.title, "module": doc.module, "topic": doc.topic,
+            "week": doc.week, "document_type": doc.document_type, "academic_year": doc.academic_year, "page": chunk.page,
+            "section": chunk.section, "extraction": chunk.extraction, "content": chunk.content,
+            # Authority breaks near-ties; it must never outvote relevance.
+            "retrieval_score": scores[chunk.id] * (1 + (authority - 50) / 500),
+            "source_priority": authority, "source": doc.source,
             "security_flags": detect_untrusted_instructions(chunk.content),
         })
-
-    results.sort(key=lambda r: (-r["source_priority"], r["retrieval_score"]))
+    results.sort(key=lambda r: -r["retrieval_score"])
     return results[:limit]
+
+
+def reindex(db: Session) -> int:
+    db.execute(text("DELETE FROM course_chunks_fts"))
+    n = 0
+    for chunk, doc in db.execute(select(CourseChunk, CourseDocument).join(CourseDocument, CourseDocument.id == CourseChunk.document_id)).all():
+        index_chunk(db, chunk, doc)
+        n += 1
+    db.commit()
+    return n
