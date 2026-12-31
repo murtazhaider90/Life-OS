@@ -263,6 +263,9 @@ def _respond(db: Session, text: str, state: dict, conversation: str, now: dateti
                 u = Understanding(actions=[a for a in got["actions"] if TOOLS[a[0]].risk != "read"], reads=[a for a in got["actions"] if TOOLS[a[0]].risk == "read"],
                                   questions=[Question(got["question"], {})] if got["question"] else [], notes=[got["reply"]] if got["reply"] else [])
                 origin = "provider"
+            elif got["reply"]:
+                # The rules understood part of it and the model answered the rest: keep both.
+                u.notes, u.leftover, u.questions = [got["reply"]], [], u.questions
         except Cancelled:
             raise
         except Exception as exc:  # the offline path must survive any provider problem

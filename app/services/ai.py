@@ -34,6 +34,7 @@ def _explain(status: int, body: str) -> AIError:
 def visible(raw: str) -> str:
     """Some local models print their reasoning first. That is not part of the answer."""
     text = re.sub(r"<think>.*?(?:</think>|$)", "", raw, flags=re.S)
+    text = text.rpartition("</think>")[2]  # some leave out the opening tag
     for n in range(6, 0, -1):  # hold back a tag that is still arriving
         if text.endswith("<think>"[:n]):
             text = text[:-n]
@@ -114,8 +115,6 @@ class ChatCompletionsProvider(AIProvider):
         payload = {"model": self.model, "messages": messages, "stream": True}
         if tools:
             payload["tools"] = tools
-        if urlsplit(self.base_url).port == 11434:
-            payload["reasoning_effort"] = "none"  # on a laptop processor, thinking first can take minutes
         raw, shown, calls = "", "", {}
         # A local model may take a while to load; after that, text should keep arriving.
         local = urlsplit(self.base_url).hostname in {"127.0.0.1", "localhost", "::1"}

@@ -76,7 +76,7 @@ def test_stream_joins_text_and_split_tool_calls_and_keeps_unknown_fields():
 def test_reasoning_is_never_shown():
     f, heard = Fake(sse(*[{"content": c} for c in "<think>secret plan</think>\n\nHello"])), []
     assert f.provider.chat([], on_text=heard.append)["content"] == "".join(heard) == "Hello"
-    assert visible("a < b") == "a < b"
+    assert visible("a < b") == "a < b" and visible("hmm, the user wants</think>Hi") == "Hi"
 
 
 @pytest.mark.parametrize("code,words", [(401, "key"), (404, "does not know that model"), (429, "limit"), (500, "error")])
@@ -163,10 +163,19 @@ def test_model_that_sees_but_has_no_tools_can_still_look(db):
     assert respond(db, "look at this", images=[pictures.prepare(photo())], provider=f.provider)["reply"] == "A red square."
 
 
+def test_the_model_answers_what_the_rules_left_over(db):
+    f = Fake(sse({"content": "Start with the turbine report."}))
+    r = respond(db, "I feel a bit lost, remind me which bit of work I ought to be worrying about", provider=f.provider)
+    assert r["reply"] == "Start with the turbine report." and r["action"] == "answer"
+    f = Fake(sse({"content": "Try short sessions."}))
+    r = respond(db, "I have a dynamics report due next Friday, and my brain is a total soup of nonsense", provider=f.provider)
+    assert r["action"] == "proposal" and "Try short sessions." in r["reply"] and "ynamics" in r["proposal"]["summary"]
+
+
 def test_a_local_model_gets_fewer_tools(db):
     f = Fake(sse({"content": "ok"}), base="http://127.0.0.1:11434/v1")
     respond(db, "waffle about something or other", provider=f.provider)
-    assert f.tools() == llm.EVERYDAY and f.sent[0]["reasoning_effort"] == "none"
+    assert f.tools() == llm.EVERYDAY
 
 
 def test_provider_failure_is_reported_and_offline_still_works(db):

@@ -33,7 +33,7 @@ MOVE = re.compile(r"^(?:please |can you |could you |then )*(?:move|push|shift|re
 DONE = re.compile(r"^(?:i(?:'ve| have)?\s+(?:just\s+)?(?:finished|done|completed)|(?:mark|tick off|complete)|finished|done with)\s+(.+?)(?:\s+(?:as\s+)?(?:done|complete|finished))?$", re.I)
 CANCEL = re.compile(r"^(?:please |can you )*(?:cancel|delete|remove|drop|scrap)\s+(?:my |the )?(.+)", re.I)
 PLAN = re.compile(r"\b(?:sort (?:it |this |that |everything |me )?out|what (?:i|do i) need to do|plan (?:my|the|this|out)|replan|re-plan|reschedule everything|make (?:me )?a (?:plan|schedule)|organi[sz]e (?:my|me|this)|(?:build|generate|update|fix|redo) (?:my |the )?(?:weekly |week |study )?(?:plan|schedule|week))\b", re.I)
-MISSED = re.compile(r"\b(?:i )?(?:missed|skipped|lost|didn'?t do|slept through|fell behind)\b", re.I)
+MISSED = re.compile(r"\b(?:i )?(?:missed|skipped|lost (?!in\b|on\b|with\b|about\b|track\b)(?=\S)|didn'?t do|slept through|fell behind)(?:\b|(?<=\s))", re.I)
 GREETING = re.compile(r"^(?:hi|hello|hey|thanks|thank you|cheers|ok|okay|please|can you(?: help)?|help me)$", re.I)
 
 
