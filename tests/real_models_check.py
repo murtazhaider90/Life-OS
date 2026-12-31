@@ -2,7 +2,7 @@
 
     python tests/real_models_check.py chat MODEL      needs Ollama running with a model that supports tools
     python tests/real_models_check.py see MODEL       needs a model that accepts images
-    python tests/real_models_check.py hear FILE.wav   needs `python -m app.cli.voice`
+    python tests/real_models_check.py hear FOLDER     needs `python -m app.cli.voice`
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 from datetime import timedelta
+from pathlib import Path
 
 os.environ.setdefault("LIFE_OS_DB_URL", "sqlite:///" + os.path.join(tempfile.mkdtemp(), "t.db").replace("\\", "/"))
 os.environ["LIFE_OS_VAULT"] = "file"
@@ -33,18 +34,38 @@ def ask(db, text, **kw):
     return r
 
 
+def listen(folder: str) -> int:
+    """Each file is named after what should be understood: ask-*.wav uses the name, none-*.wav does not."""
+    files = sorted(Path(folder).glob("*.wav"))
+    model = hearing._load()
+    for label, opts in {"hotword+vad": dict(hotwords="Jarvis", vad_filter=True), "plain+vad": dict(vad_filter=True), "plain": {}, "hotword": dict(hotwords="Jarvis"),
+                        "prompt": dict(initial_prompt="A conversation with an assistant called Jarvis."), "prompt+vad": dict(initial_prompt="A conversation with an assistant called Jarvis.", vad_filter=True)}.items():
+        for beam in (1, 5):
+            good = 0
+            for f in files:
+                parts, _ = model.transcribe(hearing.samples(f.read_bytes()), language="en", beam_size=beam, condition_on_previous_text=False, **opts)
+                text = " ".join(p.text.strip() for p in parts)
+                right = (hearing.addressed(text, "Jarvis") is not None) == f.name.startswith("ask")
+                good += right
+                if not right:
+                    print(f"      {label} beam {beam} {f.name}: {text!r}")
+            print(f"{label} beam {beam}: {good}/{len(files)}")
+    good = 0
+    for f in files:
+        t = time.monotonic()
+        text = hearing.transcribe(f.read_bytes(), "Jarvis")
+        asked = hearing.addressed(text, "Jarvis")
+        good += (asked is not None) == f.name.startswith("ask")
+        print(f"{f.name}: {text!r} in {time.monotonic() - t:.1f}s; asked: {asked!r}")
+    print(f"as shipped: {good}/{len(files)}")
+    return 0 if good == len(files) else 1
+
+
 def main() -> int:
     what, arg = sys.argv[1:3]
     init_db()
     if what == "hear":
-        with open(arg, "rb") as f:
-            data = f.read()
-        for _ in range(2):
-            t = time.monotonic()
-            text = hearing.transcribe(data, "Jarvis")
-            print(f"heard {text!r} in {time.monotonic() - t:.1f}s; asked: {hearing.addressed(text, 'Jarvis')!r}")
-        asked = hearing.addressed(text, "Jarvis")
-        return 0 if asked and "due" in asked.lower() and "week" in asked.lower() else 1
+        return listen(arg)
     with SessionLocal() as db:
         print("models:", brain.models("ollama", None, None))
         brain.choose(db, "ollama", arg)

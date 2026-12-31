@@ -18,6 +18,7 @@ jobs:
       - name: Ollama
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
+          curl -sf http://127.0.0.1:11434/api/tags || (nohup ollama serve > /tmp/ollama.log 2>&1 &)
           for i in $(seq 30); do curl -sf http://127.0.0.1:11434/api/tags && break; sleep 1; done
           ollama pull qwen3:1.7b
           ollama pull qwen2.5vl:3b
@@ -46,11 +47,17 @@ jobs:
         shell: powershell
         run: |
           Add-Type -AssemblyName System.Speech
-          $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          New-Item -ItemType Directory said | Out-Null
           $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
-          $s.SetOutputToWaveFile("$PWD\said.wav", $f)
-          $s.Speak("Jarvis, what is due this week?")
+          $lines = @{ 'ask-due' = 'Jarvis, what is due this week?'; 'ask-next' = 'Hey Jarvis, what is next?'; 'ask-timer' = 'Jarvis, set a timer for twenty minutes.'; 'ask-morning' = 'Good morning Jarvis.'; 'ask-end' = 'What have I got on tomorrow, Jarvis?'; 'ask-stop' = 'Jarvis, stop.'
+                      'none-dinner' = 'What are we having for dinner tonight?'; 'none-service' = 'The service at that place was terrible.'; 'none-lecture' = 'The boundary layer separates in an adverse pressure gradient.' }
+          $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $n = 0
+          foreach ($v in $s.GetInstalledVoices()) {
+            $n++; $s.SelectVoice($v.VoiceInfo.Name); $v.VoiceInfo.Name
+            foreach ($k in $lines.Keys) { $s.SetOutputToWaveFile("$PWD\said\$k-$n.wav", $f); $p = New-Object System.Speech.Synthesis.PromptBuilder; $p.AppendBreak([TimeSpan]::FromMilliseconds(400)); $p.AppendText($lines[$k]); $s.Speak($p) }
+          }
           $s.Dispose()
           $env:LIFE_OS_DB_URL = "sqlite:///./data/life_os.db"
-          .venv/Scripts/python tests/real_models_check.py hear said.wav
+          .venv/Scripts/python tests/real_models_check.py hear said
           exit $LASTEXITCODE
