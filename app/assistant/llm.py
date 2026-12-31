@@ -94,6 +94,7 @@ MAX_STEPS = 6
 # Small models sometimes announce a change they never asked for.
 CLAIMS = re.compile(r"\b(?:I(?:'ve| have|'ll| will)?(?: just| now| already| also)? (?:added|created|scheduled|booked|moved|deleted|removed|cancelled|updated|set|saved|marked|logged|put|prepared|drafted (?:a|the) task|add|schedule)\b"
                     r"|(?:has|have) been (?:added|created|scheduled|booked|moved|deleted|removed|cancelled|updated|set|saved)\b|is (?:now )?on your (?:list|calendar))", re.I)
+ASKS = re.compile(r"^(?:(?:please|can you|could you|would you|hey|ok|and|then|just)\s+)*(?:add|pop|put|stick|remind me|schedule|book|move|shift|push|cancel|delete|remove|create|make (?:a|me a) (?:task|reminder|event)|set|log|remember|note(?: down)?|mark|plan in|block out)\b", re.I)
 NOTHING_DONE = "Nothing has actually been changed yet. Say it as “add task …” or “add … on Friday at 3pm” and I'll do it."
 # A small model on a laptop is slower and less accurate the more tools it must read about, so it gets the everyday ones.
 EVERYDAY = {"add_task", "add_event", "complete_task", "move_task", "create_automation", "remember", "list_deadlines", "show_schedule", "search_course", "search_memory", "read_inbox", "sleep_and_focus", "weather", "compute"}
@@ -149,7 +150,8 @@ def converse(db: Session, text: str, now: datetime, *, provider, selected: str |
         calls = said.get("tool_calls") or []
         reply = said["content"] or reply
         if not calls:
-            if actions or not CLAIMS.search(reply.replace("’", "'")):
+            asking = reply.rstrip().endswith("?") and len(reply) < 200  # a short question back is a fair answer
+            if actions or not (CLAIMS.search(reply.replace("’", "'")) or (ASKS.search(text) and not images and not asking)):
                 break
             if warned or step >= MAX_STEPS - 2 or not tools:
                 emit("text", " " + NOTHING_DONE)

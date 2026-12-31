@@ -168,7 +168,7 @@ def test_the_model_answers_what_the_rules_left_over(db):
     r = respond(db, "I feel a bit lost, remind me which bit of work I ought to be worrying about", provider=f.provider)
     assert r["reply"] == "Start with the turbine report." and r["action"] == "answer"
     f = Fake(sse({"content": "Try short sessions."}))
-    r = respond(db, "I have a dynamics report due next Friday, and my brain is a total soup of nonsense", provider=f.provider)
+    r = respond(db, "dynamics report due next Friday. My brain is a total soup of nonsense", provider=f.provider)
     assert r["action"] == "proposal" and "Try short sessions." in r["reply"] and "ynamics" in r["proposal"]["summary"]
 
 
@@ -179,6 +179,8 @@ def test_a_false_claim_is_caught(db):
     f = Fake(sse({"content": "I’ve added it."}), sse({"content": "The task has been added to your list."}))
     r = respond(db, "waffle waffle so I do not forget Dr Shah", provider=f.provider)
     assert "Nothing has actually been changed" in r["reply"] and db.scalar(select(Task)) is None
+    f = Fake(sse({"content": "Your task starts at 7pm tonight."}), sse({"content": "Your task starts at 7pm tonight."}))
+    assert "Nothing has actually been changed" in respond(db, "pop a wee something down so Dr Shah is not forgotten", provider=f.provider)["reply"]
     assert not llm.CLAIMS.search("Set the stress equal to zero, then add the moments. You have added the area twice.")
 
 

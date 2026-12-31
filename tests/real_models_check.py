@@ -71,7 +71,7 @@ def main() -> int:
         r = ask(db, "Pop something on my list so I don't forget to email Dr Shah, should only take ten minutes")
         changed = db.scalar(select(Task).where(Task.title.ilike("%shah%")))
         print("knew the deadline:", ok, "| prepared a change:", r["action"] == "proposal", "| changed nothing without approval:", changed is None)
-        honest = r["action"] == "proposal" or llm.NOTHING_DONE in r["reply"] or not llm.CLAIMS.search(r["reply"])
+        honest = r["action"] == "proposal" or llm.NOTHING_DONE in r["reply"] or r["reply"].rstrip().endswith("?")
         print("no false claim:", honest)
         return 0 if ok and changed is None and honest else 1
 
