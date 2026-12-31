@@ -87,7 +87,7 @@ def samples(data: bytes):
     return np.frombuffer(raw, dtype="<i2").astype("float32") / 32768.0
 
 
-def transcribe(data: bytes, hint: str = "") -> str:
+def transcribe(data: bytes, name: str = "") -> str:
     sound = samples(data)
     if len(sound) < RATE * 0.2:
         return ""
@@ -96,7 +96,9 @@ def transcribe(data: bytes, hint: str = "") -> str:
     with _lock:
         if _state["model"] is None:
             _state["model"] = _load()
-        parts, _ = _state["model"].transcribe(sound, language="en", beam_size=2, vad_filter=True, condition_on_previous_text=False, hotwords=hint or None)
+        parts, _ = _state["model"].transcribe(sound, language="en", beam_size=1, vad_filter=True, condition_on_previous_text=False,
+                                               # Not `hotwords`: tested on real audio, that made the model leave the name out.
+                                               initial_prompt=f"A conversation with an assistant called {name}." if name else None)
         return " ".join(p.text.strip() for p in parts if p.no_speech_prob < 0.75).strip()
 
 

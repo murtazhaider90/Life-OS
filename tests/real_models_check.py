@@ -30,26 +30,13 @@ from app.timeutil import local_now  # noqa: E402
 def ask(db, text, **kw):
     t, first = time.monotonic(), []
     r = respond(db, text, emit=lambda k, v: first.append(time.monotonic() - t) if k == "text" else print("   ", k, v) if v else None, **kw)
-    print(f"> {text}\n  [{r['action']}, first words {first[0] if first else 0:.1f}s, all {time.monotonic() - t:.1f}s] {r['reply'][:500]}\n")
+    print(f"> {text}\n  [{r['action']}, first words {first[0] if first else 0:.1f}s, all {time.monotonic() - t:.1f}s] {(r.get('said') or '')} | {r['reply'][:600]!r}\n")
     return r
 
 
 def listen(folder: str) -> int:
     """Each file is named after what should be understood: ask-*.wav uses the name, none-*.wav does not."""
     files = sorted(Path(folder).glob("*.wav"))
-    model = hearing._load()
-    for label, opts in {"hotword+vad": dict(hotwords="Jarvis", vad_filter=True), "plain+vad": dict(vad_filter=True), "plain": {}, "hotword": dict(hotwords="Jarvis"),
-                        "prompt": dict(initial_prompt="A conversation with an assistant called Jarvis."), "prompt+vad": dict(initial_prompt="A conversation with an assistant called Jarvis.", vad_filter=True)}.items():
-        for beam in (1, 5):
-            good = 0
-            for f in files:
-                parts, _ = model.transcribe(hearing.samples(f.read_bytes()), language="en", beam_size=beam, condition_on_previous_text=False, **opts)
-                text = " ".join(p.text.strip() for p in parts)
-                right = (hearing.addressed(text, "Jarvis") is not None) == f.name.startswith("ask")
-                good += right
-                if not right:
-                    print(f"      {label} beam {beam} {f.name}: {text!r}")
-            print(f"{label} beam {beam}: {good}/{len(files)}")
     good = 0
     for f in files:
         t = time.monotonic()

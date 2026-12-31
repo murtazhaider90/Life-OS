@@ -158,6 +158,17 @@ def test_model_without_tool_support_falls_back_to_the_simple_form(db):
     assert respond(db, "waffle about something or other", provider=f.provider)["reply"] == "Plain answer."
 
 
+def test_model_that_sees_but_has_no_tools_can_still_look(db):
+    f = Fake(httpx.Response(400, text="does not support tools"), sse({"content": "A red square."}))
+    assert respond(db, "look at this", images=[pictures.prepare(photo())], provider=f.provider)["reply"] == "A red square."
+
+
+def test_a_local_model_gets_fewer_tools(db):
+    f = Fake(sse({"content": "ok"}), base="http://127.0.0.1:11434/v1")
+    respond(db, "waffle about something or other", provider=f.provider)
+    assert f.tools() == llm.EVERYDAY and f.sent[0]["reasoning_effort"] == "none"
+
+
 def test_provider_failure_is_reported_and_offline_still_works(db):
     r = respond(db, "waffle about something or other", provider=Fake(httpx.Response(429)).provider)
     assert "limit" in r["reply"]
@@ -256,7 +267,7 @@ def tone(seconds=1.0, rate=16000) -> bytes:
 
 def test_overheard_speech_is_not_returned(monkeypatch):
     from app.main import app
-    monkeypatch.setattr(hearing, "transcribe", lambda data, hint="": "my bank details are private")
+    monkeypatch.setattr(hearing, "transcribe", lambda data, name="": "my bank details are private")
     with TestClient(app) as c:
         assert c.post("/api/voice/hear", content=tone()).json() == {"addressed": False, "text": ""}
         assert c.post("/api/voice/hear?awake=true", content=tone()).json()["text"].startswith("my bank")

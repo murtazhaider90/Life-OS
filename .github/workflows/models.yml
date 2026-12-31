@@ -20,10 +20,10 @@ jobs:
           curl -fsSL https://ollama.com/install.sh | sh
           curl -sf http://127.0.0.1:11434/api/tags || (nohup ollama serve > /tmp/ollama.log 2>&1 &)
           for i in $(seq 30); do curl -sf http://127.0.0.1:11434/api/tags && break; sleep 1; done
-          ollama pull qwen3:1.7b
+          ollama pull qwen3:4b
           ollama pull qwen2.5vl:3b
       - name: Conversation with tools
-        run: python tests/real_models_check.py chat qwen3:1.7b
+        run: python tests/real_models_check.py chat qwen3:4b
       - name: A picture
         if: always()
         run: python tests/real_models_check.py see qwen2.5vl:3b

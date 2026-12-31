@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..models import Task
 from ..services import brain, prefs
-from ..services.ai import AIMessage, AIProvider, ChatCompletionsProvider, UnconfiguredAIProvider, get_ai_provider
+from ..services.ai import AIError, AIMessage, AIProvider, ChatCompletionsProvider, UnconfiguredAIProvider, get_ai_provider
 from ..services.calendar import occurrences
 from ..services.memory import recall
 from .tools import TOOLS, execute, validate
@@ -91,12 +91,14 @@ PERSONA = """You are {name}, the assistant inside Life OS, a planner that belong
 - When shown a picture: say what matters in it. For handwritten work, follow each step and name the first line that goes wrong. For a timetable, brief or poster, offer to add the dates. If part of it is unreadable, say which part. Do not identify strangers."""
 SPOKEN = "\nThis reply will be read aloud. Use plain sentences, no lists, no markdown, no symbols that sound odd, and at most three sentences unless asked for more."
 MAX_STEPS = 6
+# A small model on a laptop is slower and less accurate the more tools it must read about, so it gets the everyday ones.
+EVERYDAY = {"add_task", "add_event", "complete_task", "move_task", "create_automation", "remember", "list_deadlines", "show_schedule", "search_course", "search_memory", "read_inbox", "sleep_and_focus", "weather", "compute"}
 
 
-def schemas(allowed: set[str]) -> list[dict]:
+def schemas(allowed: set[str], only: set[str] | None = None) -> list[dict]:
     """What this model may call. Tools that reveal something the student keeps back are left out completely."""
     return [{"type": "function", "function": {"name": t.name, "description": t.help, "parameters": _plain(t.args.model_json_schema())}}
-            for t in TOOLS.values() if t.shares is None or t.shares in allowed]
+            for t in TOOLS.values() if (t.shares is None or t.shares in allowed) and (only is None or t.name in only)]
 
 
 def _plain(schema: dict) -> dict:
@@ -125,7 +127,7 @@ def converse(db: Session, text: str, now: datetime, *, provider, selected: str |
              spoken: bool = False, emit=lambda *_: None) -> dict:
     """Let the model look things up, step by step, then answer. Reads run at once; changes are only collected."""
     allowed = brain.allowed(db)
-    tools = schemas(allowed)
+    tools = schemas(allowed, EVERYDAY if brain.is_local(getattr(provider, "base_url", None)) else None)
     offered = {s["function"]["name"] for s in tools}
     content = f"CONTEXT:\n{context(db, text, now)}\n" + (f"ATTACHED TEXT:\n{selected[:12000]}\n" if selected else "") + f"MESSAGE:\n{text}"
     messages = [{"role": "system", "content": PERSONA.format(name=prefs.load(db).assistant_name) + (SPOKEN if spoken else "")}, *(history or []),
@@ -133,7 +135,13 @@ def converse(db: Session, text: str, now: datetime, *, provider, selected: str |
     actions, used, reply = [], set(), ""
     for step in range(MAX_STEPS):
         emit("begin", "")
-        said = provider.chat(messages, tools if step < MAX_STEPS - 1 else None, lambda t: emit("text", t))
+        try:
+            said = provider.chat(messages, tools if step < MAX_STEPS - 1 else None, lambda t: emit("text", t))
+        except AIError as exc:
+            if not (images and tools and step == 0 and exc.status in (400, 404, 422)):
+                raise
+            tools, offered = None, set()  # some models can see but not use tools
+            said = provider.chat(messages, None, lambda t: emit("text", t))
         calls = said.get("tool_calls") or []
         reply = said["content"] or reply
         if not calls:

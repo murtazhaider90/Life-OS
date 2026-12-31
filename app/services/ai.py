@@ -114,6 +114,8 @@ class ChatCompletionsProvider(AIProvider):
         payload = {"model": self.model, "messages": messages, "stream": True}
         if tools:
             payload["tools"] = tools
+        if urlsplit(self.base_url).port == 11434:
+            payload["reasoning_effort"] = "none"  # on a laptop processor, thinking first can take minutes
         raw, shown, calls = "", "", {}
         # A local model may take a while to load; after that, text should keep arriving.
         local = urlsplit(self.base_url).hostname in {"127.0.0.1", "localhost", "::1"}
