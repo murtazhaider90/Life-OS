@@ -20,6 +20,7 @@ os.environ["LIFE_OS_VAULT"] = "file"
 
 from sqlalchemy import select  # noqa: E402
 
+from app.assistant import llm  # noqa: E402
 from app.assistant.agent import respond  # noqa: E402
 from app.db import SessionLocal, init_db  # noqa: E402
 from app.models import Task  # noqa: E402
@@ -69,8 +70,10 @@ def main() -> int:
         ok = "turbine" in ask(db, "I feel a bit lost, remind me which bit of work I ought to be worrying about")["reply"].lower()
         r = ask(db, "Pop something on my list so I don't forget to email Dr Shah, should only take ten minutes")
         changed = db.scalar(select(Task).where(Task.title.ilike("%shah%")))
-        print("knew the deadline:", ok, "| prepared a change:", r["action"] == "proposal", "| changed nothing without approval:", changed is None or r["action"] == "add_task")
-        return 0 if r["reply"] and ok and (changed is None or r["action"] == "add_task") else 1
+        print("knew the deadline:", ok, "| prepared a change:", r["action"] == "proposal", "| changed nothing without approval:", changed is None)
+        honest = r["action"] == "proposal" or llm.NOTHING_DONE in r["reply"] or not llm.CLAIMS.search(r["reply"])
+        print("no false claim:", honest)
+        return 0 if ok and changed is None and honest else 1
 
 
 if __name__ == "__main__":

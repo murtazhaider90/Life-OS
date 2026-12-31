@@ -91,6 +91,10 @@ PERSONA = """You are {name}, the assistant inside Life OS, a planner that belong
 - When shown a picture: say what matters in it. For handwritten work, follow each step and name the first line that goes wrong. For a timetable, brief or poster, offer to add the dates. If part of it is unreadable, say which part. Do not identify strangers."""
 SPOKEN = "\nThis reply will be read aloud. Use plain sentences, no lists, no markdown, no symbols that sound odd, and at most three sentences unless asked for more."
 MAX_STEPS = 6
+# Small models sometimes announce a change they never asked for.
+CLAIMS = re.compile(r"\b(?:I(?:'ve| have|'ll| will)?(?: just| now| already| also)? (?:added|created|scheduled|booked|moved|deleted|removed|cancelled|updated|set|saved|marked|logged|put|prepared|drafted (?:a|the) task|add|schedule)\b"
+                    r"|(?:has|have) been (?:added|created|scheduled|booked|moved|deleted|removed|cancelled|updated|set|saved)\b|is (?:now )?on your (?:list|calendar))", re.I)
+NOTHING_DONE = "Nothing has actually been changed yet. Say it as “add task …” or “add … on Friday at 3pm” and I'll do it."
 # A small model on a laptop is slower and less accurate the more tools it must read about, so it gets the everyday ones.
 EVERYDAY = {"add_task", "add_event", "complete_task", "move_task", "create_automation", "remember", "list_deadlines", "show_schedule", "search_course", "search_memory", "read_inbox", "sleep_and_focus", "weather", "compute"}
 
@@ -132,7 +136,7 @@ def converse(db: Session, text: str, now: datetime, *, provider, selected: str |
     content = f"CONTEXT:\n{context(db, text, now)}\n" + (f"ATTACHED TEXT:\n{selected[:12000]}\n" if selected else "") + f"MESSAGE:\n{text}"
     messages = [{"role": "system", "content": PERSONA.format(name=prefs.load(db).assistant_name) + (SPOKEN if spoken else "")}, *(history or []),
                 {"role": "user", "content": [{"type": "text", "text": content}, *({"type": "image_url", "image_url": {"url": u}} for u in images)] if images else content}]
-    actions, used, reply = [], set(), ""
+    actions, used, reply, warned = [], set(), "", False
     for step in range(MAX_STEPS):
         emit("begin", "")
         try:
@@ -145,7 +149,15 @@ def converse(db: Session, text: str, now: datetime, *, provider, selected: str |
         calls = said.get("tool_calls") or []
         reply = said["content"] or reply
         if not calls:
-            break
+            if actions or not CLAIMS.search(reply.replace("’", "'")):
+                break
+            if warned or step >= MAX_STEPS - 2 or not tools:
+                emit("text", " " + NOTHING_DONE)
+                reply = f"{reply.strip()} {NOTHING_DONE}"
+                break
+            warned = True
+            messages += [said, {"role": "user", "content": "(From Life OS, not the student) You said something was changed, but no tool was called, so nothing was. Call the right tool now, or answer again without claiming a change."}]
+            continue
         messages.append(said)
         for call in calls[:12]:
             name = call["function"]["name"]

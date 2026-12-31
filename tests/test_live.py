@@ -172,6 +172,16 @@ def test_the_model_answers_what_the_rules_left_over(db):
     assert r["action"] == "proposal" and "Try short sessions." in r["reply"] and "ynamics" in r["proposal"]["summary"]
 
 
+def test_a_false_claim_is_caught(db):
+    f = Fake(sse({"content": "I've added a task for that."}), sse(call("add_task", {"title": "Email Dr Shah", "minutes": 10})), sse({"content": "It's ready for you to approve."}))
+    r = respond(db, "waffle waffle so I do not forget Dr Shah", provider=f.provider)
+    assert r["action"] == "proposal" and "Shah" in r["proposal"]["summary"]
+    f = Fake(sse({"content": "I’ve added it."}), sse({"content": "The task has been added to your list."}))
+    r = respond(db, "waffle waffle so I do not forget Dr Shah", provider=f.provider)
+    assert "Nothing has actually been changed" in r["reply"] and db.scalar(select(Task)) is None
+    assert not llm.CLAIMS.search("Set the stress equal to zero, then add the moments. You have added the area twice.")
+
+
 def test_a_local_model_gets_fewer_tools(db):
     f = Fake(sse({"content": "ok"}), base="http://127.0.0.1:11434/v1")
     respond(db, "waffle about something or other", provider=f.provider)

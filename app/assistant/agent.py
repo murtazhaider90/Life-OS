@@ -265,7 +265,7 @@ def _respond(db: Session, text: str, state: dict, conversation: str, now: dateti
                 origin = "provider"
             elif got["reply"]:
                 # The rules understood part of it and the model answered the rest: keep both.
-                u.notes, u.leftover, u.questions = [got["reply"]], [], u.questions
+                u.notes, u.leftover, origin = [got["reply"]], [], "mixed"
         except Cancelled:
             raise
         except Exception as exc:  # the offline path must survive any provider problem
