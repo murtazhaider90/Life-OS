@@ -24,8 +24,7 @@ from ..os_models import AcademicModule, ActionProposal, AuditLog, IndexedFile, J
 from ..schemas import _must_be_timezone_aware
 from ..security import require_local_or_token
 from ..platform_models import Tracker
-from ..services import adapt, backup, coursework, embeddings, grades, insights, memory, nudges, prefs, quiz, scheduler
-from ..services.ai import ai_provider_status
+from ..services import adapt, backup, brain, coursework, embeddings, grades, insights, memory, nudges, prefs, quiz, scheduler
 from ..services.calendar import export_ics, import_ics, occurrences, validate_rrule
 from ..services.compute import compute
 from ..services.course_ingestion import scan_watched
@@ -818,8 +817,7 @@ def system(db: Session = Depends(get_db)):
     local = lambda u: bool(u) and any(h in u for h in ("127.0.0.1", "localhost", "[::1]"))  # noqa: E731
     return {
         "schema": LATEST, "database_bytes": path.stat().st_size if path and path.exists() else None, "backups": backup.listing() if path else [],
-        "ai": {**ai_provider_status(), "leaves_this_computer": bool(s.ai_base_url and s.ai_model) and not local(s.ai_base_url),
-               "what_is_sent": "Your message, open task titles, the next 7 days of event titles, matching memory, any text you attach, and the course passages used to answer. Never sleep, meals, training, activity or grades."},
+        "ai": brain.describe(db),
         "embeddings": {"configured": embeddings.configured(), "model": s.embed_model, "leaves_this_computer": embeddings.configured() and not local(s.embed_base_url)},
         "ocr": bool(tesseract_path()), "remote_access": bool(s.api_token), "activity_retention_days": s.raw_activity_retention_days,
         "adguard": bool(s.adguard_base_url and s.adguard_username), "timezone": s.timezone,

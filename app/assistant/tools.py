@@ -19,7 +19,7 @@ from ..context_models import TrainingRecord
 from ..models import CalendarEvent, StudySession, Task, UserStateInput
 from ..os_models import AcademicModule, AppSetting, AuditLog, MemoryItem, Project
 from ..platform_models import Automation, MailItem, Tracker, TrackerEntry
-from ..services import adapt, memory, prefs, scheduler
+from ..services import adapt, memory, prefs, scheduler, world
 from ..services.calendar import occurrences, validate_rrule
 from ..services.compute import compute
 from ..services.learning import topic_states
@@ -165,6 +165,24 @@ class Compute(Args):
     fields: dict = {}
 
 
+class CourseQuery(Args):
+    query: str = Field(min_length=2, max_length=300)
+    module: str | None = None
+
+
+class Weather(Args):
+    place: str | None = Field(default=None, max_length=80)
+    days_ahead: int = Field(default=0, ge=0, le=2)
+
+
+class Open(Args):
+    name: str = Field(min_length=1, max_length=60)
+
+
+class Place(Args):
+    place: str = Field(min_length=2, max_length=80)
+
+
 class AssessmentRef(Args):
     assessment_id: int
 
@@ -189,14 +207,15 @@ class Tool:
     run: Callable
     describe: Callable
     help: str
+    shares: str | None = None  # what a result reveals, if the user can keep it from an online model
 
 
 TOOLS: dict[str, Tool] = {}
 
 
-def tool(name: str, args: type[Args], risk: str, describe: Callable, help: str):
+def tool(name: str, args: type[Args], risk: str, describe: Callable, help: str, shares: str | None = None):
     def register(fn):
-        TOOLS[name] = Tool(name, args, risk, fn, describe, help)
+        TOOLS[name] = Tool(name, args, risk, fn, describe, help, shares)
         return fn
     return register
 
@@ -469,7 +488,7 @@ def _show(db, a):
     return Outcome("\n".join(f"- {fmt(s)}–{e:%H:%M} {t}" for s, e, t in rows), len(rows))
 
 
-@tool("learning_status", NoArgs, "read", lambda db, a: "Look up learning evidence", "What the evidence says about each topic.")
+@tool("learning_status", NoArgs, "read", lambda db, a: "Look up learning evidence", "What the evidence says about each topic.", "study")
 def _learning(db, a):
     rows = [r for r in topic_states(db) if r["state"] not in {"demonstrated", "never_studied"}]
     if not rows:
@@ -567,10 +586,64 @@ def _tune(db, a):
     return Outcome(f"Set {a.field.replace('_', ' ')} to {a.value}.", **_setting(db, "preferences", json.dumps(new.model_dump())))
 
 
-@tool("read_inbox", NoArgs, "read", lambda db, a: "Look at the inbox", "Emails that need something.")
+@tool("read_inbox", NoArgs, "read", lambda db, a: "Look at the inbox", "Emails that need something.", "mail")
 def _inbox(db, a):
     rows = db.scalars(select(MailItem).where(MailItem.status == "new").order_by(MailItem.received_at.desc()).limit(8)).all()
     return Outcome("\n".join(f"- {m.subject} ({m.sender.split('<')[0].strip()})" + (": looks suspicious" if m.suspicious else f": {m.excerpt}" if m.excerpt else "") for m in rows) or "Nothing in your mail needs anything from you.", len(rows))
+
+
+@tool("search_course", CourseQuery, "read", lambda db, a: f"Search your course material for “{a.query}”", "Find passages in the student's own lectures, notes, briefs and handbooks.")
+def _search_course(db, a):
+    from ..services.rag import search_course
+    rows = search_course(db, a.query, module=a.module, limit=5)
+    return Outcome("\n\n".join(f"[S{i}] {r['title']}{', p.' + str(r['page']) if r['page'] else ''} ({r['module'] or 'no module'}): {r['content'][:1000]}" for i, r in enumerate(rows, 1))
+                   or "Nothing in the course material matches.", [{"id": f"S{i}", "document_id": r["document_id"], "title": r["title"], "page": r["page"]} for i, r in enumerate(rows, 1)])
+
+
+@tool("sleep_and_focus", NoArgs, "read", lambda db, a: "Look at your sleep and focus", "How the student has slept, and how focused recent study sessions were.", "wellbeing")
+def _wellbeing(db, a):
+    from ..services import focus_watch, sleep
+    s, f = sleep.analysis(db), focus_watch.history(db)
+    lines = [f"Average {s['average_minutes'] / 60:.1f} hours of sleep over {s['n']} nights." if s["n"] else "No sleep is recorded.", *s.get("findings", []), *f["findings"]]
+    recent = f["sessions"][-3:]
+    lines += [f"{x['title']}: {x['focused_minutes']:.0f} focused of {x['total_minutes']:.0f} minutes, {x['phone_pickups']} phone pickups." for x in recent]
+    return Outcome(" ".join(lines), {"sleep": s["n"], "sessions": len(f["sessions"])})
+
+
+@tool("brief", NoArgs, "read", lambda db, a: "Put together your brief", "A short spoken-style summary of the day: commitments, first task, deadlines, sleep, mail and weather.", "wellbeing")
+def _brief(db, a):
+    body, home = adapt.compose(db, "morning_brief")[1], prefs.load(db).home_place
+    if home:
+        try:
+            body = f"{world.weather_text(world.forecast(home))} {body}"
+        except ValueError:
+            pass  # a brief without the weather is still a brief
+    hour = local_now().hour
+    return Outcome(f"Good {'morning' if hour < 12 else 'afternoon' if hour < 18 else 'evening'}. It's {local_now():%H:%M}. {body}", None)
+
+
+@tool("weather", Weather, "read", lambda db, a: "Check the weather", "Weather now, tomorrow or the day after. Leave place out for home.")
+def _weather(db, a):
+    place = a.place or prefs.load(db).home_place
+    if not place:
+        raise ValueError("I don't know where you are; say “my city is Nottingham”, or ask for the weather in a place")
+    return Outcome(world.weather_text(world.forecast(place), a.days_ahead), None)
+
+
+@tool("set_home_place", Place, "low", lambda db, a: f"Use {a.place} for the weather", "Remember which town or city the weather should be for.")
+def _home_place(db, a):
+    new = prefs.Preferences.model_validate({**prefs.load(db).model_dump(), "home_place": a.place})
+    return Outcome(f"I'll use {a.place} for the weather.", **_setting(db, "preferences", json.dumps(new.model_dump())))
+
+
+@tool("open_shortcut", Open, "low", lambda db, a: f"Open {a.name}", "Open a program, file or website from the student's own list of shortcuts, on their laptop.")
+def _open(db, a):
+    hit = world.find_shortcut(db, a.name)
+    if hit is None:
+        have = ", ".join(s["name"] for s in world.shortcuts(db)[:8])
+        raise ValueError(f"“{a.name}” is not on your list of things I may open" + (f" ({have})" if have else "") + "; you can add it under Hands-free")
+    world.launch(hit["target"])
+    return Outcome(f"Opening {hit['name']}.")
 
 
 def validate(name: str, args: dict) -> tuple[Tool, Args]:
@@ -595,7 +668,7 @@ def execute(db: Session, name: str, args: dict, actor: str) -> dict:
         db.add(row)
         db.commit()
         log_id = row.id
-    return {"tool": name, "text": out.text, "data": out.data, "audit_id": log_id}
+    return {"tool": name, "text": out.text, "data": out.data, "audit_id": log_id, "undoable": bool(out.created or out.before)}
 
 
 def _load(model, col, v):

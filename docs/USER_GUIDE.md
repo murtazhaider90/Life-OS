@@ -18,6 +18,16 @@ One clear addition happens immediately and can be undone. Anything that involves
 
 **Attach text** sends text you selected or copied along with one message. Nothing on your screen is read otherwise. Explaining attached text needs a language model.
 
+## Hands-free
+
+Double-click `windows\Add-Voice.cmd` once, restart, open Hands-free and press Start listening. Say “Jarvis, …”, or change the name on that page. For eight seconds after a reply you can carry on without the name. “Stop” ends a reply; “stop listening” turns the microphone off. Say its name to interrupt while it is speaking; headphones make that more reliable.
+
+“Good morning” gives a spoken brief. It also handles timers, the weather (“my city is Nottingham” first), and “open …” for anything you list on that page.
+
+## Showing it things
+
+**Show** takes one picture from the camera, a photo or your screen, which you can check before sending. Aloud, “look at this” takes a camera picture immediately. This needs a model that accepts images. Use it for a page of working, a timetable, a whiteboard or an error message. Dates it finds are proposed, not added. Check its reading of handwriting, especially signs, indices and units.
+
 ## Changing it
 
 It changes when you ask, in the same box:

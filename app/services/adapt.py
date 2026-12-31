@@ -24,7 +24,7 @@ from .calendar import occurrences
 from .prefs import load
 
 log = logging.getLogger(__name__)
-SPACES = ["today", "plan", "tasks", "focus", "inbox", "library", "ask", "practice", "grades", "projects", "sleep", "patterns", "memory", "connect", "adapt", "settings"]
+SPACES = ["today", "voice", "plan", "tasks", "focus", "inbox", "library", "ask", "practice", "grades", "projects", "sleep", "patterns", "memory", "connect", "adapt", "settings"]
 FIXED = {"today", "settings"}  # hiding these would leave no way back
 EVENTS = {"session_finished": "when a study session ends", "woke_up": "when you wake up", "document_added": "when new material arrives", "deadline_added": "when a new deadline appears"}
 TUNABLE = {"preferred_period", "max_block_minutes", "daily_focus_minutes", "break_minutes"}

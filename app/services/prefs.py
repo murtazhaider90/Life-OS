@@ -61,6 +61,9 @@ class Preferences(BaseModel):
     phone_reminders: bool = True
     self_tuning: str = Field(default="auto", pattern="^(auto|ask|off)$")
     read_mail: bool = True
+    # What it answers to when you speak, and where the weather is for. Neither is guessed.
+    assistant_name: str = Field(default="Jarvis", min_length=2, max_length=24, pattern=r"^[A-Za-z][A-Za-z '\-]*$")
+    home_place: str | None = Field(default=None, max_length=80)
     # University rules are never assumed. Both stay empty until you enter them.
     classification_bands: list[ClassBand] = []
     study_year_weights: dict[str, float] = {}

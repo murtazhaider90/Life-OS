@@ -19,7 +19,9 @@ desktop panel├─ /api/assistant ─ agent.py ─┤
 3. **Approve.** One low-risk addition from the rules runs at once. Several actions, any edit, move or deletion, and *everything* a model proposes that writes, become a proposal that expires after 12 hours.
 4. **Execute, record, undo.** Each change is logged with what is needed to reverse it.
 
-Conversation state is only the unanswered question and the last change, in memory, for 30 minutes. Transcripts are not stored.
+Conversation state (the unanswered question, the last change and up to eight turns) is held in memory for 30 idle minutes and never written to disk.
+
+With a model connected, `llm.converse` runs up to six steps. Look-ups run at once; changes are only collected into a proposal, whatever their risk. A tool declares what its result `shares`; if you have not agreed to share that with an online model, the tool is not offered and earlier turns containing it are left out. Replies stream as one JSON object per line from `/api/assistant/stream`.
 
 ## Where things live
 

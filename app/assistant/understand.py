@@ -52,10 +52,12 @@ class Understanding:
     leftover: list[str] = field(default_factory=list)
     academic: str | None = None
     quiz: str | None = None
+    go: str | None = None       # a workspace to show
+    settled: bool = False       # fully dealt with, so there is nothing to ask a model
 
     @property
     def empty(self) -> bool:
-        return not (self.actions or self.reads or self.questions or self.academic or self.quiz)
+        return not self.settled and not (self.actions or self.reads or self.questions or self.academic or self.quiz)
 
 
 def _tokens(s: str) -> set[str]:
@@ -158,6 +160,70 @@ EVENT_WORDS = [(r"(?:finish|end|stop)\w*(?: a| my| each| every| the)? (?:study |
                (r"new (?:material|lecture|document|file|slides)\w*|(?:material|lecture|slides) (?:arrive|appear|come)\w*", "document_added"), (r"new deadline\w*", "deadline_added")]
 
 
+_NUMBER = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "ten": 10, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "forty-five": 45, "sixty": 60, "ninety": 90, "half an": 0.5}
+_SPAN = r"(\d+(?:\.\d+)?|half an|an?|one|two|three|four|five|ten|fifteen|twenty|thirty|forty-five|forty|sixty|ninety)[\s-]*(seconds?|secs?|minutes?|mins?|hours?|hrs?)"
+
+
+def _seconds(m: re.Match, first: int = 1) -> float:
+    n = _NUMBER.get(m[first]) if m[first] in _NUMBER else float(m[first])
+    return n * (1 if m[first + 1].startswith("s") else 60 if m[first + 1].startswith("m") else 3600)
+
+
+def _everyday(db: Session, u: Understanding, text: str, low: str, now: datetime) -> bool:
+    """The things people say out loud to an assistant."""
+    from ..services import world
+    from ..services.adapt import SPACES
+
+    low = re.sub(r"^(?:please|can you|could you|would you)\s+", "", low)
+    if re.fullmatch(r"(?:good (?:morning|afternoon|evening)|(?:give me |what'?s )?(?:my |the |a |today'?s )?(?:morning |daily )?(?:brief|briefing|status report|rundown)|brief me|what'?s my day(?: look(?:ing)? like)?|how'?s my day(?: looking)?|catch me up|status report)(?: today| please)?", low):
+        u.reads.append(("brief", {}))
+        return True
+    if re.fullmatch(r"(?:hello|hi|hey|yo|hiya)(?: there)?", low):
+        u.notes.append("Hello. What do you need?")
+        u.settled = True
+        return True
+    if re.fullmatch(r"(?:what(?:'s| is) the )?time(?: is it)?|what time is it(?: now)?", low):
+        u.notes.append(f"It's {now:%H:%M}.")
+        u.settled = True
+        return True
+    if re.fullmatch(r"(?:what(?:'s| is) )?(?:the |today'?s )?date(?: today)?|what day is it(?: today)?", low):
+        u.notes.append(f"It's {now:%A} {now.day} {now:%B}.")
+        u.settled = True
+        return True
+    if m := re.match(r"(?:what(?:'s| is|'ll| will)? (?:the )?weather|how(?:'s| is) the weather|(?:the )?weather|will it rain|is it (?:going to rain|raining|cold)|do i need (?:a|an) (?:coat|umbrella|jacket))\b(.*)", low):
+        place = re.search(r"\b(?:in|for|at) (?!the\b|two\b|a\b)([a-z][a-z '\-]+?)(?: (?:today|tomorrow|now|like|right now))?$", m[1])
+        u.reads.append(("weather", {"days_ahead": 1 if "tomorrow" in low else 0, **({"place": place[1].title()} if place else {})}))
+        return True
+    if m := re.fullmatch(r"(?:my (?:city|town|home town|location) is|i live in|i'?m based in) ([a-z][a-z '\-]{1,60})", low):
+        if m[1].split()[0] not in {"a", "an", "the", "my", "bed", "class", "need", "trouble", "second", "third", "first"}:
+            u.actions.append(("set_home_place", {"place": m[1].title()}))
+            return True
+    # "set a 10 minute timer", "timer for 5 minutes", "remind me in 20 minutes to check the oven"
+    m = re.fullmatch(rf"(?:set |start )?(?:a |an )?(?:timer|alarm) (?:for|of) {_SPAN}(?: (?:for|to|called) (.+))?", low)
+    t = None if m else re.fullmatch(rf"(?:set |start )(?:a |an |me a )?{_SPAN} (?:timer|alarm)(?: (?:for|to|called) (.+))?", low)
+    r = None if m or t else re.fullmatch(rf"remind me in {_SPAN}(?: (?:to|that|about) (.+))?|remind me (?:to|that|about) (.+) in {_SPAN}", low)
+    if m or t or r:
+        got = m or t or r
+        back = r is not None and r[1] is None
+        secs = _seconds(got, 5) if back else _seconds(got)
+        what = got[4] if back else got[3]
+        if 0 < secs <= 7 * 86400:
+            body = (what[:1].upper() + what[1:]) if what else "Time's up"
+            u.actions.append(("create_automation", {"name": (body if what else "Timer")[:160], "trigger": {"type": "once", "when": (now + timedelta(seconds=secs)).isoformat()}, "action": {"type": "notify", "text": body[:300]}}))
+            return True
+    if m := re.fullmatch(r"(?:open|launch|go to|take me to|bring up|pull up)(?: up)?\s+(?:the |my )?(.+?)(?: (?:page|tab|workspace|app))?", low):
+        space = SPACE_WORDS.get(m[1], m[1])
+        if world.find_shortcut(db, m[1]):
+            u.actions.append(("open_shortcut", {"name": m[1]}))
+        elif space in SPACES:
+            u.go, u.settled = space, True
+            u.notes.append(f"Here's {space.title()}.")
+        else:
+            u.actions.append(("open_shortcut", {"name": m[1]}))
+        return True
+    return False
+
+
 def _customise(db: Session, u: Understanding, text: str, low: str, now: datetime) -> bool:
     """Requests that change Life OS itself: trackers, reminders, automations and layout."""
     from ..platform_models import Automation, Tracker
@@ -231,6 +297,8 @@ def understand(db: Session, text: str, now: datetime) -> Understanding:
     u, low = Understanding(), text.casefold().strip(" ?!.")
     today = now.date()
 
+    if _everyday(db, u, text.strip(), low, now):
+        return u
     # Whole-message questions.
     if m := re.match(r"(?:quiz|test|examine) me (?:on|about) (.+)", low):
         u.quiz = re.sub(r"\s+(?:please|now)$", "", m[1])

@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2.1.0b1
+
+- Conversation with a language model that looks things up, remembers the last few turns and streams its answer. Set up under Connect; the key goes to the credential store.
+- Show it a camera picture, a photo or your screen, one still at a time.
+- Hands-free: speech recognised on the laptop, a name to wake it, interruption, spoken replies.
+- Spoken brief, timers, weather, and opening things you have listed.
+- Fixed: “remind me in 10 minutes”, “hello” and “open …” were not understood.
+
 ## 2.0.0b1
 
 - iPhone app with pairing, notifications, an offline day, and Siri and Shortcuts input.

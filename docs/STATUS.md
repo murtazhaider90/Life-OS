@@ -33,10 +33,10 @@ Statuses: **Verified** (implemented, usable, tested) · **Unverified** (implemen
 | 9 | Semester planning | none | Partial | milestones; the plan itself covers up to 28 days |
 | 10 | Patterns with sample size and uncertainty | one music comparison | Unverified | needs weeks of real data |
 | 11 | Selected text as context | none | Partial | copied or selected text; explaining it needs a model |
-| 11 | Active project, screen understanding | none | Not implemented | |
+| 11 | Screen, handwriting and diagram understanding | none | Partial | one still at a time, when you ask, read by the model you connect. Quality depends on that model. It does not follow your active project |
 | 11 | Phone and attention monitoring | none | Unverified | phone-app reports, on-device camera, reminders, session analysis. Full chain tested with a simulated webcam and composited phones; not with a real phone in a real room |
-| 12 | Voice in, voice out, interruption | Windows typing, basic speech | Unverified | not testable here |
-| 12 | Local Whisper, streaming, cancelling a reply | none | Not implemented | |
+| 12 | Voice in, voice out, interruption, wake name | Windows typing, basic speech | Unverified | recognition tested with synthetic speech in CI, the browser side with simulated sound; not with a real person, room or loudspeaker |
+| 12 | Local Whisper, streaming, cancelling a reply | none | Verified | `tests/test_live.py`, `.github/workflows/models.yml` |
 | 13 | Proactive prompts: evidence, quiet hours, limits, dismissal | nagged for data | Verified | nudge test |
 | 14 | Focus sessions and network blocking | AdGuard rules | Partial | timer, monitoring and timed site blocking. AdGuard not tried for real. No app blocking |
 | 15 | Sleep, training, energy | yes | Verified | sleep merging, regularity, shortfall, trend and plan effect are tested. Apple Health import needs a hand-built Shortcut |

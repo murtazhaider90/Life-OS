@@ -23,6 +23,7 @@ from .routes import (
     evidence,
     focus,
     learning,
+    live_api,
     os_api,
     planning,
     platform_api,
@@ -35,7 +36,7 @@ from .routes import (
 from .services.adguard import AdGuardNotConfigured, AdGuardRequestError, adguard_configured
 from .services.ai import ai_provider_status
 from .security import guard_requests
-from .services import adapt, backup, devices, prefs
+from .services import adapt, backup, brain, devices, prefs
 from .services.activity import prune_raw_activity
 from .services.course_ingestion import scan_watched
 from .services.focus import reconcile_expired_focus_mode
@@ -82,11 +83,19 @@ def _minute() -> None:
             adapt.tune_now(db)
 
 
+def _timers() -> None:
+    with SessionLocal() as db:
+        adapt.run_due(db)
+
+
 async def _minute_loop() -> None:
+    tick = 0
     while True:
-        await asyncio.sleep(30)
+        # Timers are checked every five seconds, everything else every thirty.
+        await asyncio.sleep(5)
+        tick += 1
         try:
-            await asyncio.to_thread(_minute)
+            await asyncio.to_thread(_minute if tick % 6 == 0 else _timers)
         except Exception:
             logger.exception("the minute loop failed; it will run again")
 
@@ -105,6 +114,7 @@ async def lifespan(app: FastAPI):
     init_db()
     with SessionLocal() as db:
         prefs.apply_timezone(prefs.load(db))
+        brain.apply(db)
         adapt.seed(db)
     worker = None
     maintenance = None
@@ -167,6 +177,7 @@ def home(request: Request):
 
 for router in (
     os_api.router,
+    live_api.router,
     platform_api.public,
     platform_api.router,
     tasks.router,

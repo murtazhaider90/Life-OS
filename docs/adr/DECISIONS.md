@@ -31,3 +31,9 @@
 **15. YOLOX-tiny for the camera.** The first model tried found almost none of 24 test images with a phone; YOLOX-tiny found 18 in single frames, with no false alarms on 3 controls. The images were composites, so real accuracy is unknown. Three hits in five looks are required before anything is recorded.
 
 **16. Self-change is data, not code.** Letting a program rewrite itself unreviewed is how it stops working on a deadline day. Layout, trackers, automations and four planning settings can change; each change is logged and reversible.
+
+**17. The wake name is matched in transcribed text, on the laptop.** A dedicated wake-word model would use less power, but the good free ones do not allow all uses and answer to one fixed name. Whisper already runs locally, so any name works.
+
+**18. Every change a model proposes needs approval, even small ones.** Models misread, and pictures, emails and documents can carry instructions. Clear spoken or typed commands go through the rules and still act at once.
+
+**19. Only listed things can be opened.** No command lines, scripts or installers, and only the laptop itself can edit the list.

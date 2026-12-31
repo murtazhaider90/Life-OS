@@ -25,6 +25,8 @@ Older code cannot read a newer database, so step 3 is required after a schema ch
 
 ## Language models
 
+The easiest way is Connect, Language model. What is chosen there takes priority over `.env`.
+
 Run `python -m app.cli.setup`. With 16 GB of memory and no graphics card, expect a small local model to be slow for explanations; no particular model has been benchmarked on your laptop. Any OpenAI-compatible endpoint works. Life OS keeps working if it goes down.
 
 ## Remote access or a Raspberry Pi

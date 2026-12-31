@@ -6,8 +6,11 @@ import * as projects from './views/projects.js';
 import * as you from './views/you.js';
 import * as live from './views/live.js';
 import { focus } from './views/focus.js';
+import { handsfree } from './views/voice.js';
+import * as voice from './voice.js';
+import * as look from './look.js';
 
-const views = [['', 'Today', home.today, 'today'], ['plan', 'Plan', plan.week], ['tasks', 'Tasks', plan.tasks], ['focus', 'Focus', focus], ['inbox', 'Inbox', live.inbox], ['library', 'Library', study.library], ['ask', 'Ask', study.ask],
+const views = [['', 'Today', home.today, 'today'], ['voice', 'Hands-free', handsfree], ['plan', 'Plan', plan.week], ['tasks', 'Tasks', plan.tasks], ['focus', 'Focus', focus], ['inbox', 'Inbox', live.inbox], ['library', 'Library', study.library], ['ask', 'Ask', study.ask],
   ['practice', 'Practice', study.practice], ['grades', 'Grades', study.gradesView], ['projects', 'Projects', projects.list], ['sleep', 'Sleep', live.sleep], ['patterns', 'Patterns', you.patterns], ['memory', 'Memory', you.memory],
   ['connect', 'Connect', live.connect], ['adapt', 'Adapt', live.adapt], ['settings', 'Settings', you.settings]].map(v => [v[0], v[1], v[2], v[3] || v[0]]);
 let shell_ = { order: views.map(v => v[3]), hidden: [], inbox: 0 };
@@ -56,11 +59,9 @@ document.querySelector('#assistant-hide').onclick = () => showAssistant(false);
 document.querySelector('#assistant-show').onclick = () => showAssistant(true);
 const post = el => { talk.append(el); talk.scrollTop = talk.scrollHeight; return el; };
 
-function speak(text) {
-  if (!document.querySelector('#voice').checked || !window.speechSynthesis) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text.replace(/\[S\d+\]/g, '').slice(0, 900)); u.lang = 'en-GB'; speechSynthesis.speak(u);
-}
+const aloud = document.querySelector('#voice'); aloud.checked = voice.prefs.aloud;
+aloud.onchange = () => { voice.prefs.aloud = aloud.checked; if (!aloud.checked) voice.hush(); };
+const speak = text => { voice.hush(); voice.flush(text.slice(0, 1200)); };
 function proposalCard(p, reply) {
   const boxes = p.actions.map((a, i) => h('input', { type: 'checkbox', checked: true, 'data-i': i }));
   const after = reply.split('\n\n').slice(1).join('\n').replace(/Say “yes”[^\n]*/g, '').trim();
@@ -77,44 +78,102 @@ function proposalCard(p, reply) {
   return card;
 }
 const undoButton = () => post(h('button.quiet', { style: { alignSelf: 'flex-start' }, onclick: e => { e.target.remove(); say('undo'); } }, 'Undo'));
-export async function say(text) {
-  showAssistant(true, false);
-  post(h('div.msg.me', {}, text));
-  const wait = post(h('div.msg.muted', {}, 'Working…'));
+let pictures = [], running = null;
+const sendButton = document.querySelector('#send');
+async function* lines(res) {
+  const reader = res.body.getReader(), dec = new TextDecoder(); let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read(); buf += dec.decode(value || new Uint8Array(), { stream: !done });
+    const parts = buf.split('\n'); buf = parts.pop();
+    for (const p of parts) if (p.trim()) yield JSON.parse(p);
+    if (done) { if (buf.trim()) yield JSON.parse(buf); return; }
+  }
+}
+export function stopReply() { running?.abort(); voice.hush(); }
+document.addEventListener('stop-reply', stopReply);
+export async function say(text, { images } = {}) {
+  showAssistant(true, false); running?.abort(); voice.hush();
+  const shots = images || pictures, mine = running = new AbortController(), selectedNow = selected; pictures = []; setSelected(null);
+  post(h('div.msg.me', {}, shots.map(u => h('img', { src: u, alt: 'Picture you attached' })), text));
+  const out = post(h('div.msg.muted', { 'aria-busy': 'true' }, 'Working…')); let got = '', result = null;
+  sendButton.textContent = 'Stop';
+  const near = () => talk.scrollHeight - talk.scrollTop - talk.clientHeight < 80;
   try {
-    const r = await api('/assistant/say', { method: 'POST', body: { text, conversation, selected_text: selected } });
-    setSelected(null); wait.remove();
-    if (r.proposal && r.proposal.status === 'pending') post(proposalCard(r.proposal, r.reply)); else post(h('div.msg', {}, maths(r.reply)));
+    const res = await fetch('/api/assistant/stream', { method: 'POST', signal: mine.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, conversation, selected_text: selectedNow, images: shots, spoken: voice.enabled() }) }).catch(e => { throw e.name === 'AbortError' ? e : new Error('Life OS is not running. Start it, then try again.'); });
+    if (res.status === 401) document.dispatchEvent(new Event('pair'));
+    if (!res.ok) { const d = (await res.json().catch(() => null))?.detail; throw new Error(Array.isArray(d) ? d.map(x => x.msg).join('. ') : d || `Something went wrong (${res.status}).`); }
+    for await (const m of lines(res)) {
+      const stick = near();
+      if (m.type === 'begin') { got = ''; } else if (m.type === 'doing') { if (!got) { out.className = 'msg muted'; out.textContent = m.value + '…'; } }
+      else if (m.type === 'text') { if (!got) out.className = 'msg'; got += m.value; out.textContent = got; voice.feed(m.value); }
+      else if (m.type === 'error') throw new Error(m.value); else if (m.type === 'done') result = m.result;
+      if (stick) talk.scrollTop = talk.scrollHeight;
+    }
+    if (!result) throw new Error('The reply was cut off. Nothing was changed.');
+    const r = result, pending = r.proposal && r.proposal.status === 'pending';
+    out.remove();
+    if (pending) { if (r.said) post(h('div.msg', {}, maths(r.said))); post(proposalCard(r.proposal, r.said ? '' : r.reply)); } else post(h('div.msg', {}, maths(r.reply)));
+    if (got) voice.flush(pending ? 'Shall I go ahead?' : ''); else speak(pending ? r.reply.replace(/Say “yes”[^\n]*/g, '') + ' Shall I go ahead?' : r.reply);
+    if (r.action === 'navigate' && r.go) location.hash = '#/' + (byId(r.go)?.[0] ?? '');
     if (r.action === 'quiz' && r.data?.questions?.length) location.hash = '#/practice/' + encodeURIComponent(r.data.topic);
     if (r.can_undo) undoButton();
-    speak(r.reply);
-    loadShell(); if (!['answer', 'question', 'no_action', 'academic_answer', 'proposal', 'help'].includes(r.action)) changed();
-  } catch (e) { wait.remove(); post(h('div.msg.bad', {}, e.message)); }
+    loadShell(); if (!['answer', 'question', 'no_action', 'academic_answer', 'proposal', 'help', 'navigate', 'needs_model'].includes(r.action)) changed();
+    document.dispatchEvent(new CustomEvent('said', { detail: { text, reply: r.reply } }));
+  } catch (e) {
+    if (e.name === 'AbortError') { out.className = 'msg muted'; out.textContent = got ? got + ' (stopped)' : 'Stopped.'; } else { out.remove(); post(h('div.msg.bad', {}, e.message)); if (voice.voice.on) speak(e.message); }
+  } finally { out.removeAttribute('aria-busy'); if (running === mine) { running = null; sendButton.textContent = 'Send'; } }
 }
-document.querySelector('#say').onsubmit = e => { e.preventDefault(); const t = box.value.trim(); if (t) { box.value = ''; say(t); } };
+// “Look at this” takes the picture itself. A browser only shares the screen after a click, so that one asks for it.
+async function command(text) {
+  const what = pictures.length ? null : look.wants(text);
+  if (!what) return say(text);
+  if (what === 'screen') {
+    if (!look.canShareScreen) return say(text);
+    showAssistant(true, false); if (voice.voice.on) speak('Press the button and choose what to share.');
+    const b = post(h('button.primary', { style: { alignSelf: 'flex-start' }, onclick: attempt(async () => { const s = await look.fromScreen(); b.remove(); await say(text, { images: [s] }); }) }, 'Choose what to show me')); return;
+  }
+  try { await say(text, { images: [await look.fromCamera()] }); } catch (e) { post(h('div.msg.bad', {}, e.message)); if (voice.voice.on) speak(e.message); }
+}
+voice.setCommand(command);
+export async function show(kind, file) {
+  showAssistant(true, false);
+  const u = kind === 'camera' ? await look.fromCamera() : kind === 'screen' ? await look.fromScreen() : await look.fromFile(file);
+  pictures = [...pictures, u].slice(-3); attached(); box.focus();
+}
+document.querySelector('#say').onsubmit = e => { e.preventDefault(); if (running) { stopReply(); return; } const t = box.value.trim(); if (t || pictures.length) { box.value = ''; pictures.length ? say(t || 'What is this, and does it need anything from me?') : command(t); } };
 box.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); document.querySelector('#say').requestSubmit(); } };
-function setSelected(t) {
-  selected = t; const a = document.querySelector('#attached'); a.hidden = !t;
-  if (t) a.replaceChildren(`Attached ${t.length} characters. `, h('button.quiet', { type: 'button', onclick: () => setSelected(null) }, 'Remove'));
+function setSelected(t) { selected = t; attached(); }
+function attached() {
+  const a = document.querySelector('#attached'); a.hidden = !selected && !pictures.length;
+  a.replaceChildren(...[...pictures.map((u, i) => h('button.shot', { type: 'button', title: 'Remove this picture', 'aria-label': `Remove picture ${i + 1}`, onclick: () => { pictures.splice(i, 1); attached(); } }, h('img', { src: u, alt: '' }), '×')),
+    selected ? h('span', {}, `Attached ${selected.length} characters. `, h('button.quiet', { type: 'button', onclick: () => setSelected(null) }, 'Remove')) : null].filter(Boolean));
 }
+const file = document.querySelector('#picture'); file.onchange = attempt(async () => { const f = file.files[0]; file.value = ''; if (f) await show('file', f); });
+document.querySelector('#show').onclick = () => {
+  const act = k => attempt(async () => { document.querySelector('#modal').close(); await show(k); });
+  modal('Show me something', h('p', {}, 'One picture is taken when you press a button. You can look at it before you send it.'), h('div.row', {}, h('button', { onclick: act('camera') }, 'Camera'), h('button', { onclick: () => { document.querySelector('#modal').close(); file.click(); } }, 'Photo'), look.canShareScreen ? h('button', { onclick: act('screen') }, 'Screen') : null));
+};
 document.querySelector('#attach').onclick = attempt(async () => {
   let t = String(getSelection()); if (!t) t = await navigator.clipboard.readText().catch(() => '');
   if (!t) throw new Error('Select or copy some text first, then press this.');
   setSelected(t.slice(0, 20000));
 });
+// Speak: recognised on the laptop when that is set up, otherwise by the browser.
 const Speech = window.SpeechRecognition || window.webkitSpeechRecognition, mic = document.querySelector('#mic');
-if (!Speech) mic.hidden = true; else {
-  let rec = null;
-  mic.title = 'Your browser may send speech to its own online service';
-  mic.onclick = () => {
-    if (rec) { rec.stop(); return; }
-    window.speechSynthesis?.cancel();
-    rec = new Speech(); rec.lang = 'en-GB'; rec.interimResults = true; mic.textContent = 'Listening… stop';
-    rec.onresult = e => { box.value = [...e.results].map(r => r[0].transcript).join(''); if (e.results[e.results.length - 1].isFinal) document.querySelector('#say').requestSubmit(); };
-    rec.onerror = e => toast(e.error === 'not-allowed' ? 'Microphone access is blocked for this page.' : 'I could not hear that.');
-    rec.onend = () => { rec = null; mic.textContent = 'Speak'; }; rec.start();
-  };
-}
+let rec = null;
+document.addEventListener('voice', () => { mic.textContent = voice.voice.on ? 'Mic off' : 'Speak'; document.body.dataset.voice = voice.voice.state; });
+mic.onclick = attempt(async () => {
+  if (voice.voice.on) { voice.shut(); return; }
+  if (rec) { rec.stop(); return; }
+  if ((await api('/voice')).ready) { await voice.open(); return; }
+  if (!Speech) throw new Error('Set up speech under Hands-free first.');
+  voice.hush();
+  rec = new Speech(); rec.lang = 'en-GB'; rec.interimResults = true; mic.textContent = 'Listening… stop';
+  toast('Using the browser’s speech service, which may be online. Set up Hands-free to keep it on this laptop.');
+  rec.onresult = e => { box.value = [...e.results].map(r => r[0].transcript).join(''); if (e.results[e.results.length - 1].isFinal) document.querySelector('#say').requestSubmit(); };
+  rec.onerror = e => toast(e.error === 'not-allowed' ? 'Microphone access is blocked for this page.' : 'I could not hear that.');
+  rec.onend = () => { rec = null; mic.textContent = 'Speak'; }; rec.start();
+});
 const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
 if (here !== TZ && new Date().toLocaleString('en', { timeZone: here }) !== new Date().toLocaleString('en', { timeZone: TZ })) {
   const box = post(h('div.plan', {}, h('p', {}, `This device is on ${here} time, but plans are made in ${TZ} time.`), h('div.row', {}, h('button.primary', { onclick: attempt(async () => { await api('/preferences', { method: 'PATCH', body: { timezone: here } }); await api('/schedule/build', { method: 'POST', body: {} }).catch(() => {}); window.location.reload(); }) }, `Use ${here}`), h('button', { onclick: () => box.remove() }, 'Keep it'))));
@@ -156,7 +215,7 @@ let lastAlert = 0;
 async function alerts() {
   if (pairing) return;
   const found = await api('/alerts?after=' + lastAlert).catch(() => []);
-  for (const a of found) { if (lastAlert) { toast(`${a.title}: ${a.body}`); post(h('div.msg', {}, h('strong', {}, a.title), '\n', a.body)); speak(`${a.title}. ${a.body}`); } }
+  for (const a of found) { if (lastAlert) { toast(`${a.title}: ${a.body}`); post(h('div.msg', {}, h('strong', {}, a.title), '\n', a.body)); voice.enabled() && !running && voice.flush(`${a.title}. ${a.body}`); } }
   if (found.length) lastAlert = found.at(-1).id; else lastAlert ||= 1;
 }
 setInterval(() => { if (!document.hidden) alerts(); }, 5000);
